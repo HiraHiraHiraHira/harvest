@@ -1,0 +1,35 @@
+name: Sync to GitCode
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: gitcode-mirror
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Mirror main to GitCode
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITCODE_TOKEN:-}" ]; then
+            echo "::error::GITCODE_TOKEN secret is not configured"
+            exit 1
+          fi
+          # 单向镜像：GitHub main 是唯一事实源；GitCode 上的手动提交会被覆盖。
+          git push --force "https://oauth2:${GITCODE_TOKEN}@gitcode.com/HiraHiraHiraHira/harvest.git" "HEAD:refs/heads/main"

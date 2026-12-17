@@ -20,6 +20,8 @@ cd harvest
 node dist/harvest.mjs doctor
 ```
 
+`main` 分支由 GitHub Actions（`.github/workflows/sync-gitcode.yml`）自动单向镜像到 GitCode；要改代码请提交到 GitHub，GitCode 上的手动改动会被覆盖。
+
 如果装了 [`vercel-labs/skills`](https://github.com/vercel-labs/skills) 也可以：
 
 ```bash
