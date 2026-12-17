@@ -1,0 +1,19 @@
+{
+ "data": {
+  "comments": [
+   {
+    "id": "k1",
+    "content": "图评",
+    "like_count": "7",
+    "user_info": {
+     "nickname": "薯友A"
+    },
+    "pictures": [
+     {
+      "url_default": "https://example.com/kc1.webp"
+     }
+    ]
+   }
+  ]
+ }
+}

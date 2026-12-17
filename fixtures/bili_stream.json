@@ -1,0 +1,51 @@
+{
+ "data": {
+  "quality": 64,
+  "dash": {
+   "video": [
+    {
+     "id": 112,
+     "codecid": 7,
+     "baseUrl": "https://example.com/1080.m4s",
+     "backupUrl": [
+      "https://example.com/1080bk.m4s"
+     ],
+     "width": 1920,
+     "height": 1080,
+     "bandwidth": 3000
+    },
+    {
+     "id": 64,
+     "codecid": 7,
+     "baseUrl": "https://example.com/720.m4s",
+     "backupUrl": [],
+     "width": 1280,
+     "height": 720,
+     "bandwidth": 1000
+    },
+    {
+     "id": 64,
+     "codecid": 12,
+     "baseUrl": "https://example.com/720hevc.m4s",
+     "backupUrl": [],
+     "width": 1280,
+     "height": 720,
+     "bandwidth": 900
+    }
+   ],
+   "audio": [
+    {
+     "baseUrl": "https://example.com/a1.m4a",
+     "backupUrl": [
+      "https://example.com/a1bk.m4a"
+     ],
+     "bandwidth": 100
+    },
+    {
+     "baseUrl": "https://example.com/a2.m4a",
+     "bandwidth": 200
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,7 @@
+node_modules/
+cookies.json
+.env
+out/
+scratch_*.mjs
+*.log
+.DS_Store

@@ -1,0 +1,55 @@
+{
+ "aweme_id": "7000000000000000001",
+ "aweme_type": 68,
+ "is_slides": false,
+ "desc": "图集测试",
+ "author": {
+  "nickname": "作者A",
+  "uid": "u1"
+ },
+ "statistics": {
+  "digg_count": 10,
+  "comment_count": 2,
+  "share_count": 1,
+  "collect_count": 3
+ },
+ "video": {
+  "play_addr": {
+   "url_list": [
+    "https://example.com/v.mp4"
+   ]
+  },
+  "width": 720,
+  "height": 1280,
+  "duration": 1000
+ },
+ "music": {
+  "play_url": {
+   "url_list": [
+    "https://example.com/bgm.mp3"
+   ]
+  }
+ },
+ "images": [
+  {
+   "clip_type": 2,
+   "url_list": [
+    "https://example.com/a.webp",
+    "https://example.com/a.jpeg"
+   ]
+  },
+  {
+   "clip_type": 5,
+   "url_list": [
+    "https://example.com/b.jpg"
+   ],
+   "video": {
+    "play_addr_h264": {
+     "url_list": [
+      "https://example.com/b.mp4"
+     ]
+    }
+   }
+  }
+ ]
+}

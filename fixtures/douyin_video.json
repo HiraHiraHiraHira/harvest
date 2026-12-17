@@ -1,0 +1,28 @@
+{
+ "aweme_id": "7000000000000000002",
+ "aweme_type": 0,
+ "desc": "视频测试",
+ "author": {
+  "nickname": "作者B",
+  "uid": "u2"
+ },
+ "statistics": {
+  "digg_count": 5,
+  "comment_count": 1,
+  "share_count": 0,
+  "collect_count": 0
+ },
+ "video": {
+  "play_addr": {
+   "url_list": [
+    "https://example.com/v1.mp4",
+    "https://example.com/v2.mp4"
+   ],
+   "data_size": 12345
+  },
+  "width": 1080,
+  "height": 1920,
+  "duration": 5000
+ },
+ "images": null
+}

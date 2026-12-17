@@ -1,0 +1,55 @@
+{
+ "status_code": 0,
+ "comments": [
+  {
+   "cid": "c1",
+   "aweme_id": "7000000000000000002",
+   "text": "低赞",
+   "digg_count": 1,
+   "label_type": -1,
+   "user": {
+    "nickname": "甲"
+   },
+   "image_list": [],
+   "sticker": null
+  },
+  {
+   "cid": "c2",
+   "aweme_id": "7000000000000000002",
+   "text": "高赞带图",
+   "digg_count": 99,
+   "label_type": -1,
+   "ip_label": "广东",
+   "user": {
+    "nickname": "乙"
+   },
+   "image_list": [
+    {
+     "origin_url": {
+      "url_list": [
+       "https://example.com/c2.jpg"
+      ]
+     }
+    }
+   ],
+   "sticker": {
+    "animate_url": {
+     "url_list": [
+      "https://example.com/c2.gif"
+     ]
+    }
+   }
+  },
+  {
+   "cid": "c3",
+   "aweme_id": "7000000000000000002",
+   "text": "作者评论",
+   "digg_count": 0,
+   "label_type": 1,
+   "user": {
+    "nickname": "作者B"
+   },
+   "image_list": null
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "note_id": "6b0000000000000000000001",
+ "type": "normal",
+ "title": "小红书测试",
+ "desc": "正文",
+ "user": {
+  "nickname": "薯友",
+  "user_id": "u9"
+ },
+ "interact_info": {
+  "liked_count": "12",
+  "comment_count": "3",
+  "share_count": "1",
+  "collected_count": "4"
+ },
+ "image_list": [
+  {
+   "url_default": "https://example.com/x1.webp",
+   "live_photo": false
+  },
+  {
+   "live_photo": true,
+   "info_list": [
+    {
+     "image_scene": "WB_DFT",
+     "url": "https://example.com/x2.jpg"
+    }
+   ],
+   "stream": {
+    "h264": [
+     {
+      "master_url": "https://example.com/x2.mp4"
+     }
+    ]
+   }
+  }
+ ]
+}

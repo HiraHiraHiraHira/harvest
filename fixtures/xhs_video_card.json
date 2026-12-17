@@ -1,0 +1,38 @@
+{
+ "note_id": "6b0000000000000000000002",
+ "type": "video",
+ "title": "小红书视频",
+ "desc": "",
+ "user": {
+  "nickname": "薯友2",
+  "user_id": "u8"
+ },
+ "interact_info": {
+  "liked_count": 1
+ },
+ "image_list": [],
+ "video": {
+  "media": {
+   "stream": {
+    "EF4": [
+     {
+      "master_url": "https://example.com/s1.mp4",
+      "size": 100,
+      "width": 720,
+      "height": 1280,
+      "duration": 31000
+     }
+    ],
+    "EF5": [
+     {
+      "master_url": "https://example.com/s2.mp4",
+      "size": 500,
+      "width": 720,
+      "height": 1280,
+      "duration": 31000
+     }
+    ]
+   }
+  }
+ }
+}
