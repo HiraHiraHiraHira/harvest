@@ -1,0 +1,44 @@
+{
+ "__typename": "Tweet",
+ "id_str": "2127343887744487543",
+ "text": "每天一遍 抑郁再见 https://t.co/haJeLyhnvq",
+ "favorite_count": 8203,
+ "conversation_count": 19,
+ "created_at": "2026-11-30T10:08:01.000Z",
+ "user": {
+  "name": "Pence",
+  "screen_name": "Pence0629"
+ },
+ "photos": [],
+ "video": {
+  "contentType": "media_entity",
+  "durationMs": 96166,
+  "poster": "https://pbs.twimg.com/amplify_video_thumb/2127343422193401856/img/2--ycTPWGkdN5RBA.jpg",
+  "aspectRatio": [
+   16,
+   9
+  ],
+  "variants": [
+   {
+    "type": "application/x-mpegURL",
+    "src": "https://video.twimg.com/amplify_video/2127343422193401856/pl/dYdqE0x96aeA0Ic0.m3u8?v=cfc"
+   },
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/480x270/4hc2IlNz3QMArHCb.mp4"
+   },
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/640x360/UyXk_XSJ0LLLf3FD.mp4"
+   },
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/1280x720/OHzdWsbKtxIHVygY.mp4"
+   },
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/1920x1080/w2RtHDgAmHLOJUb1.mp4"
+   }
+  ]
+ }
+}

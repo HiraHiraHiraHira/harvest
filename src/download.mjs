@@ -9,6 +9,7 @@ const REFERERS = {
   douyin: 'https://www.douyin.com/',
   bilibili: 'https://www.bilibili.com/',
   xiaohongshu: 'https://www.xiaohongshu.com/',
+  x: 'https://x.com/',
 }
 
 export function platformHeaders(platform) {

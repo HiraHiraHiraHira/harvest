@@ -8,7 +8,7 @@ import { fetch as runFetch, probe as runProbe } from './core.mjs'
 import { answerLogin, cookieSet, PLATFORM_LABEL, pollLogin, startLogin, watchLogin } from './login.mjs'
 import { humanFetch, humanProbe, log, printJson } from './out.mjs'
 
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 
 const HELP = `harvest ${VERSION} — 抖音 / B站 / 小红书 解析与下载
 
@@ -43,6 +43,7 @@ fetch 选项:
   --comment-index <i>    只取第 i 条评论的图
   --comment-image-index <j>  只取该评论的第 j 张图
   --live-photo           实况图同时下动态视频
+  --no-gif               X 的 GIF 不转真 gif，保留原始 mp4（默认会转）
   --dry-run              只探测大小，不落盘
 
 login / cookie 选项:
@@ -307,7 +308,7 @@ async function main() {
     }
     const outDir = flags.out
     if (!outDir) throw new HarvestError(EXIT.ERROR, 'fetch 需要 --out <目录>')
-    const result = await runFetch(input, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false }, cookies)
+    const result = await runFetch(input, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false, gif: !flags.noGif }, cookies)
     if (flags.json) printJson({ ok: true, dir: result.dir, probe: result.probe, files: result.files })
     else log(humanFetch(result))
     return

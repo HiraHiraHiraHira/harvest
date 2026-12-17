@@ -1,0 +1,58 @@
+{
+ "code": 200,
+ "message": "OK",
+ "tweet": {
+  "id": "2127343887744487543",
+  "text": "每天一遍 抑郁再见",
+  "likes": 8203,
+  "replies": 19,
+  "retweets": 631,
+  "bookmarks": 2010,
+  "author": {
+   "name": "Pence",
+   "screen_name": "Pence0629"
+  },
+  "media": {
+   "all": [
+    {
+     "type": "video",
+     "url": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/1920x1080/w2RtHDgAmHLOJUb1.mp4?tag=29",
+     "width": 1920,
+     "height": 1080,
+     "duration": 96.166,
+     "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2127343422193401856/img/2--ycTPWGkdN5RBA.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/amplify_video/2127343422193401856/pl/dYdqE0x96aeA0Ic0.m3u8?tag=29&v=cfc",
+       "container": "m3u8"
+      },
+      {
+       "url": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/480x270/4hc2IlNz3QMArHCb.mp4?tag=29",
+       "bitrate": 256000,
+       "container": "mp4",
+       "codec": "h264"
+      },
+      {
+       "url": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/640x360/UyXk_XSJ0LLLf3FD.mp4?tag=29",
+       "bitrate": 832000,
+       "container": "mp4",
+       "codec": "h264"
+      },
+      {
+       "url": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/1280x720/OHzdWsbKtxIHVygY.mp4?tag=29",
+       "bitrate": 2176000,
+       "container": "mp4",
+       "codec": "h264"
+      },
+      {
+       "url": "https://video.twimg.com/amplify_video/2127343422193401856/vid/avc1/1920x1080/w2RtHDgAmHLOJUb1.mp4?tag=29",
+       "bitrate": 10368000,
+       "container": "mp4",
+       "codec": "h264"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

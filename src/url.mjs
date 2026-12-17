@@ -1,7 +1,6 @@
-import { DEFAULT_UA } from './config.mjs'
 import { HarvestError, EXIT } from './errors.mjs'
 
-const SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com)$/i
+const SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com|t\.co)$/i
 
 export function extractUrl(text) {
   if (!text) return null
@@ -64,6 +63,13 @@ export function parseLink(input) {
     return { platform: 'xiaohongshu', id, xsecToken }
   }
 
+  if (/(^|\.)(x|twitter)\.com$/.test(host)) {
+    // x.com/<user>/status/<id>、x.com/i/status/<id>、x.com/i/web/status/<id>，带 /video/1 /photo/1 也行
+    const m = path.match(/\/status(?:es)?\/(\d+)/)
+    if (!m) return null
+    return { platform: 'x', id: m[1] }
+  }
+
   return null
 }
 
@@ -84,7 +90,8 @@ export async function expandShortLink(urlStr, maxHops = 6) {
       res = await fetch(current, {
         method: 'GET',
         redirect: 'manual',
-        headers: { 'User-Agent': DEFAULT_UA },
+        // 不带完整浏览器 UA：t.co 对桌面 Chrome UA 会返回 200 过渡页而不是 301
+        headers: { 'User-Agent': 'Mozilla/5.0' },
       })
     } catch {
       return current

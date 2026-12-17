@@ -35,3 +35,13 @@
 - 所有下载都走系统 `fetch`，30s 超时、3 次退避重试；非 2xx/206 直接算失败
 - 输出目录 `<out>/<platform>_<id>/`；同名文件会覆盖
 - `HARVEST_PROXY` 走 amagi 的 axios 代理（下载走 fetch，不走代理）
+
+## X（x / twitter）
+
+- **不需要 cookie**：先用官方 syndication（`cdn.syndication.twimg.com/tweet-result?id=<id>&token=<算出来的>`），失败再回退 fxtwitter（`api.fxtwitter.com/status/<id>`，第三方，只发公开链接）
+- URL：`x.com|twitter.com/<user>/status/<id>`、`/i/status/<id>`、带 `/video/1` `/photo/1` 后缀；`t.co` 短链走 `expandShortLink`（注意短链展开用精简 UA：桌面 Chrome UA 会让 t.co 返回 200 过渡页而不是 301）
+- 类型：有 `video` → `type: video`（`video.gif: true` 表示 X 的 GIF，实际是无音轨 mp4）；只有 `photos` → `type: gallery`
+- 图片：`photos[].url` 补 `?name=orig` 取原图
+- 视频：从 `video.variants[]` 里挑分辨率最高的 mp4（按 URL 里的 `宽x高` 排序），其余进 `backupUrls`
+- GIF 转换：下载 mp4 后 ffmpeg `fps=15,scale='min(480,iw)':-2` + palettegen/paletteuse 转成 `video.gif`；没有 ffmpeg 时保留 mp4 并提示；`--no-gif` 跳过转换
+- 拿不到评论（`comments` 恒为 null），也不支持需要登录的敏感/受限推文（401/403 两路都失败 → 退出码 2）

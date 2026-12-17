@@ -1,0 +1,44 @@
+{
+ "code": 200,
+ "message": "OK",
+ "tweet": {
+  "id": "1849605932281425978",
+  "text": "Pics that go hard:",
+  "likes": 2631,
+  "replies": 20,
+  "retweets": 229,
+  "bookmarks": 62,
+  "author": {
+   "name": "Pittsburgh Steelers",
+   "screen_name": "steelers"
+  },
+  "media": {
+   "all": [
+    {
+     "type": "photo",
+     "url": "https://pbs.twimg.com/media/Gaseys3WkAAXqhZ.jpg?name=orig",
+     "width": 1151,
+     "height": 1440
+    },
+    {
+     "type": "photo",
+     "url": "https://pbs.twimg.com/media/Gaseys3W0AA8_LL.jpg?name=orig",
+     "width": 1151,
+     "height": 1440
+    },
+    {
+     "type": "photo",
+     "url": "https://pbs.twimg.com/media/GaseytCXIAARRpz.jpg?name=orig",
+     "width": 1640,
+     "height": 2048
+    },
+    {
+     "type": "photo",
+     "url": "https://pbs.twimg.com/media/Gaseys4WUAANLFI.jpg?name=orig",
+     "width": 1151,
+     "height": 1440
+    }
+   ]
+  }
+ }
+}

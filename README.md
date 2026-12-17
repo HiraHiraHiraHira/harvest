@@ -1,6 +1,6 @@
 # harvest
 
-一个可移植的 Agent Skill + CLI：把抖音、B站、小红书链接里的**视频、图片、评论图**解析并下载下来。
+一个可移植的 Agent Skill + CLI：把抖音、B站、小红书、X 链接里的**视频、GIF、图片、评论图**解析并下载下来。
 
 - 任何 agent 可用：SKILL.md 是 Agent Skills 开放标准格式，CLI 只需要 `node >= 18`
 - clone 即用：`dist/harvest.mjs` 是打包好的单文件，**不需要 `npm install`**
@@ -28,7 +28,7 @@ npx skills add HiraHiraHiraHira/harvest
 
 ## 配置 cookie（向导式，不用手写文件）
 
-三个平台都需要登录 cookie。装完直接跑扫码向导，三个平台都支持：
+抖音、B站、小红书需要登录 cookie；**X 不需要**，直接给链接就行。装完直接跑扫码向导，三个平台都支持：
 
 ```bash
 node dist/harvest.mjs login bilibili      # 终端显示二维码，App 扫码确认后自动保存并自检

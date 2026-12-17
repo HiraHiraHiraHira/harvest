@@ -182215,7 +182215,7 @@ import path4 from "node:path";
 import { spawnSync } from "node:child_process";
 
 // src/url.mjs
-var SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com)$/i;
+var SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com|t\.co)$/i;
 function extractUrl(text) {
   if (!text) return null;
   const m = String(text).match(/https?:\/\/[^\s"'<>]+/i);
@@ -182269,6 +182269,11 @@ function parseLink(input2) {
     const xsecToken = u.searchParams.get("xsec_token") || void 0;
     return { platform: "xiaohongshu", id, xsecToken };
   }
+  if (/(^|\.)(x|twitter)\.com$/.test(host)) {
+    const m = path6.match(/\/status(?:es)?\/(\d+)/);
+    if (!m) return null;
+    return { platform: "x", id: m[1] };
+  }
   return null;
 }
 function isShortLink(urlStr) {
@@ -182286,7 +182291,8 @@ async function expandShortLink(urlStr, maxHops = 6) {
       res = await fetch(current, {
         method: "GET",
         redirect: "manual",
-        headers: { "User-Agent": DEFAULT_UA }
+        // 不带完整浏览器 UA：t.co 对桌面 Chrome UA 会返回 200 过渡页而不是 301
+        headers: { "User-Agent": "Mozilla/5.0" }
       });
     } catch {
       return current;
@@ -182330,7 +182336,8 @@ import { pipeline } from "node:stream/promises";
 var REFERERS = {
   douyin: "https://www.douyin.com/",
   bilibili: "https://www.bilibili.com/",
-  xiaohongshu: "https://www.xiaohongshu.com/"
+  xiaohongshu: "https://www.xiaohongshu.com/",
+  x: "https://x.com/"
 };
 function platformHeaders(platform) {
   return {
@@ -182857,8 +182864,167 @@ async function fetchComments3(fetcher, target, opts = {}) {
   }));
 }
 
+// src/platforms/x.mjs
+var x_exports = {};
+__export(x_exports, {
+  fetchComments: () => fetchComments4,
+  needsCookie: () => needsCookie,
+  normalizeFx: () => normalizeFx,
+  normalizeSyndication: () => normalizeSyndication,
+  probe: () => probe4
+});
+var SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result";
+var FXTWITTER = "https://api.fxtwitter.com/status";
+var needsCookie = false;
+function tokenFor(id) {
+  return ((Number(id) / 1e15 * Math.PI) ** 0.5 * 1e15).toFixed(0);
+}
+function resolutionFromUrl(url3) {
+  const m = String(url3).match(/\/(\d{2,5})x(\d{2,5})\//);
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+}
+function pickMp4(variants) {
+  const mp4s = variants.filter((v) => /mp4/i.test(v.type ?? v.container ?? "") && (v.src ?? v.url));
+  if (!mp4s.length) return [];
+  const scored = mp4s.map((v) => {
+    const url3 = v.src ?? v.url;
+    const res = resolutionFromUrl(url3);
+    const area = res ? res.width * res.height : Number(v.bitrate ?? 0);
+    return { url: url3, area: area || Number(v.bitrate ?? 0), res };
+  }).sort((a, b) => b.area - a.area);
+  return scored;
+}
+function normalizeSyndication(d) {
+  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const variants = d.video?.variants ?? [];
+  const ranked = pickMp4(variants);
+  let video = null;
+  if (ranked.length) {
+    const best = ranked[0];
+    const aspect = d.video?.aspectRatio ?? [];
+    video = {
+      url: best.url,
+      backupUrls: ranked.slice(1).map((x) => x.url),
+      width: best.res?.width ?? null,
+      height: best.res?.height ?? null,
+      duration: d.video?.durationMs ? Math.round(d.video.durationMs / 100) / 10 : null,
+      gif: d.video?.contentType === "gif",
+      poster: d.video?.poster ?? null
+    };
+  }
+  const images = (d.photos ?? []).map((p, index) => ({
+    index,
+    kind: "image",
+    url: p.url ? p.url.includes("?") ? p.url : `${p.url}?name=orig` : null,
+    liveVideo: null,
+    width: p.width ?? null,
+    height: p.height ?? null
+  }));
+  return {
+    platform: "x",
+    type: video ? "video" : images.length ? "gallery" : "unknown",
+    id: d.id_str,
+    title: String(d.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
+    author: { name: d.user?.name ?? "", id: d.user?.screen_name ?? null },
+    stats: {
+      like: d.favorite_count ?? 0,
+      comment: d.conversation_count ?? 0,
+      share: 0,
+      collect: 0
+    },
+    video,
+    images,
+    comments: null
+  };
+}
+function normalizeFx(f) {
+  const t = f?.tweet;
+  if (!t || !t.id) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const media = t.media?.all ?? [];
+  const vids = media.filter((m) => m.type === "video" || m.type === "gif");
+  let video = null;
+  if (vids.length) {
+    const v = vids[0];
+    const ranked = pickMp4((v.formats ?? []).map((x) => ({ url: x.url, container: x.container, bitrate: x.bitrate })));
+    const url3 = ranked[0]?.url ?? v.url;
+    video = {
+      url: url3,
+      backupUrls: ranked.slice(1).map((x) => x.url),
+      width: v.width ?? null,
+      height: v.height ?? null,
+      duration: v.duration ? Math.round(v.duration * 10) / 10 : null,
+      gif: v.type === "gif",
+      poster: v.thumbnail_url ?? null
+    };
+  }
+  const images = media.filter((m) => m.type === "photo").map((m, index) => ({
+    index,
+    kind: "image",
+    url: m.url,
+    liveVideo: null,
+    width: m.width ?? null,
+    height: m.height ?? null
+  }));
+  return {
+    platform: "x",
+    type: video ? "video" : images.length ? "gallery" : "unknown",
+    id: t.id,
+    title: String(t.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
+    author: { name: t.author?.name ?? "", id: t.author?.screen_name ?? null },
+    stats: {
+      like: t.likes ?? 0,
+      comment: t.replies ?? 0,
+      share: t.retweets ?? 0,
+      collect: t.bookmarks ?? 0
+    },
+    video,
+    images,
+    comments: null
+  };
+}
+async function fetchSyndication(id) {
+  const url3 = `${SYNDICATION}?id=${id}&lang=en&token=${tokenFor(id)}`;
+  const res = await fetch(url3, { headers: { "User-Agent": DEFAULT_UA, Accept: "application/json" } });
+  if (!res.ok) {
+    const err = new HarvestError(res.status === 401 || res.status === 403 ? EXIT.AUTH : EXIT.UNSUPPORTED, `syndication HTTP ${res.status}`);
+    throw err;
+  }
+  const text = await res.text();
+  if (!text || text === "{}" || text === "null") throw new HarvestError(EXIT.UNSUPPORTED, "syndication \u8FD4\u56DE\u7A7A");
+  return JSON.parse(text);
+}
+async function fetchFx(id) {
+  const res = await fetch(`${FXTWITTER}/${id}`, { headers: { "User-Agent": DEFAULT_UA, Accept: "application/json" } });
+  if (!res.ok) {
+    throw new HarvestError([401, 403].includes(res.status) ? EXIT.AUTH : EXIT.UNSUPPORTED, `fxtwitter HTTP ${res.status}`);
+  }
+  const data2 = await res.json();
+  if (data2?.code && data2.code !== 200) throw new HarvestError(EXIT.UNSUPPORTED, `fxtwitter: ${data2.message ?? data2.code}`);
+  return data2;
+}
+async function probe4(_fetcher, target, _opts = {}) {
+  let firstErr = null;
+  try {
+    return normalizeSyndication(await fetchSyndication(target.id));
+  } catch (err) {
+    firstErr = err;
+  }
+  try {
+    return normalizeFx(await fetchFx(target.id));
+  } catch (err) {
+    const code = firstErr?.exitCode === EXIT.AUTH && err.exitCode === EXIT.AUTH ? EXIT.AUTH : EXIT.UNSUPPORTED;
+    throw new HarvestError(
+      code,
+      code === EXIT.AUTH ? `\u8FD9\u6761\u63A8\u6587\u9700\u8981\u767B\u5F55\u624D\u80FD\u770B\uFF08\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301 X cookie\uFF09: ${firstErr.message}` : `X \u63A8\u6587\u89E3\u6790\u5931\u8D25\uFF1A${firstErr?.message ?? ""} / ${err.message}`
+    );
+  }
+}
+async function fetchComments4() {
+  return [];
+}
+
 // src/core.mjs
-var ADAPTERS = { douyin: douyin_exports, bilibili: bilibili_exports, xiaohongshu: xiaohongshu_exports };
+var ADAPTERS = { douyin: douyin_exports, bilibili: bilibili_exports, xiaohongshu: xiaohongshu_exports, x: x_exports };
 var pad3 = (n) => String(n + 1).padStart(2, "0");
 function getFfmpeg() {
   const r = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" });
@@ -182873,11 +183039,25 @@ function mergeVideoAudio(videoPath, audioPath, outPath) {
   );
   return r.status === 0 && fs4.existsSync(outPath);
 }
-async function probe4(input2, opts = {}, cookies = {}) {
+function convertToGif(videoPath, outPath) {
+  if (!getFfmpeg()) return false;
+  const vf = "fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse";
+  const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-i", videoPath, "-vf", vf, "-loop", "0", outPath], {
+    stdio: "ignore"
+  });
+  return r.status === 0 && fs4.existsSync(outPath);
+}
+async function probe5(input2, opts = {}, cookies = {}) {
   const target = await identify2(input2);
-  const fetchers = makeFetchers(cookies);
-  const fetcher = requireFetcher(fetchers, target.platform);
-  const data2 = await ADAPTERS[target.platform].probe(fetcher, target, opts);
+  const adapter2 = ADAPTERS[target.platform];
+  let data2;
+  if (adapter2?.needsCookie === false) {
+    data2 = await adapter2.probe(null, target, opts);
+  } else {
+    const fetchers = makeFetchers(cookies);
+    const fetcher = requireFetcher(fetchers, target.platform);
+    data2 = await adapter2.probe(fetcher, target, opts);
+  }
   return { target, data: data2 };
 }
 async function fetch2(input2, opts = {}, cookies = {}) {
@@ -182887,7 +183067,7 @@ async function fetch2(input2, opts = {}, cookies = {}) {
     page: opts.page,
     quality: opts.quality
   };
-  const { data: data2 } = await probe4(input2, probeOpts, cookies);
+  const { data: data2 } = await probe5(input2, probeOpts, cookies);
   const platform = data2.platform;
   const headers = platformHeaders(platform);
   const mediaHeaders = platform === "bilibili" ? { ...headers, Range: "bytes=0-" } : headers;
@@ -182906,13 +183086,28 @@ async function fetch2(input2, opts = {}, cookies = {}) {
   if (!opts.dryRun) fs4.mkdirSync(dir, { recursive: true });
   if (want.video && data2.video?.url) {
     const base = path4.join(dir, "video");
+    const isGif = Boolean(data2.video.gif);
     if (opts.dryRun) {
       const s = await probeSize(data2.video.url, { headers });
-      files.push({ kind: "video", index: 0, path: null, bytes: s.bytes, url: data2.video.url });
+      files.push({ kind: isGif ? "gif" : "video", index: 0, path: null, bytes: s.bytes, url: data2.video.url });
     } else {
       const v = await downloadFirst(base, [data2.video.url, ...data2.video.backupUrls ?? []], { headers: mediaHeaders });
       const res = { kind: "video", index: 0, path: v.path, bytes: v.bytes };
       let videoPath = v.path;
+      if (isGif && opts.gif !== false) {
+        const gifPath = path4.join(dir, "video.gif");
+        if (convertToGif(videoPath, gifPath)) {
+          fs4.rmSync(videoPath, { force: true });
+          res.kind = "gif";
+          res.path = gifPath;
+          res.bytes = fs4.statSync(gifPath).size;
+          res.converted = true;
+          videoPath = gifPath;
+        } else {
+          res.gif = false;
+          process.stderr.write("\u63D0\u793A: \u6CA1\u6709 ffmpeg\uFF0C\u4FDD\u7559 mp4 \u539F\u6837\uFF08\u672A\u8F6C GIF\uFF09\n");
+        }
+      }
       if (data2.video.audio?.url) {
         const a = await downloadFirst(path4.join(dir, "audio"), [data2.video.audio.url, ...data2.video.audio.backupUrls ?? []], { headers: mediaHeaders });
         const merged = path4.join(dir, "video.mp4");
@@ -183581,7 +183776,7 @@ async function cookieSet(platform, rawCookie, flags = {}) {
 }
 
 // src/cli.mjs
-var VERSION4 = "0.2.0";
+var VERSION4 = "0.3.0";
 var HELP = `harvest ${VERSION4} \u2014 \u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66 \u89E3\u6790\u4E0E\u4E0B\u8F7D
 
 \u7528\u6CD5:
@@ -183615,6 +183810,7 @@ fetch \u9009\u9879:
   --comment-index <i>    \u53EA\u53D6\u7B2C i \u6761\u8BC4\u8BBA\u7684\u56FE
   --comment-image-index <j>  \u53EA\u53D6\u8BE5\u8BC4\u8BBA\u7684\u7B2C j \u5F20\u56FE
   --live-photo           \u5B9E\u51B5\u56FE\u540C\u65F6\u4E0B\u52A8\u6001\u89C6\u9891
+  --no-gif               X \u7684 GIF \u4E0D\u8F6C\u771F gif\uFF0C\u4FDD\u7559\u539F\u59CB mp4\uFF08\u9ED8\u8BA4\u4F1A\u8F6C\uFF09
   --dry-run              \u53EA\u63A2\u6D4B\u5927\u5C0F\uFF0C\u4E0D\u843D\u76D8
 
 login / cookie \u9009\u9879:
@@ -183851,14 +184047,14 @@ async function main() {
       quality: flags.quality
     };
     if (cmd === "probe") {
-      const { data: data2 } = await probe4(input2, opts, cookies);
+      const { data: data2 } = await probe5(input2, opts, cookies);
       if (flags.json) printJson({ ok: true, ...data2 });
       else log(humanProbe(data2));
       return;
     }
     const outDir = flags.out;
     if (!outDir) throw new HarvestError(EXIT.ERROR, "fetch \u9700\u8981 --out <\u76EE\u5F55>");
-    const result = await fetch2(input2, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false }, cookies);
+    const result = await fetch2(input2, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false, gif: !flags.noGif }, cookies);
     if (flags.json) printJson({ ok: true, dir: result.dir, probe: result.probe, files: result.files });
     else log(humanFetch(result));
     return;

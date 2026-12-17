@@ -8,8 +8,9 @@ import { EXIT, HarvestError } from './errors.mjs'
 import * as douyin from './platforms/douyin.mjs'
 import * as bilibili from './platforms/bilibili.mjs'
 import * as xiaohongshu from './platforms/xiaohongshu.mjs'
+import * as x from './platforms/x.mjs'
 
-const ADAPTERS = { douyin, bilibili, xiaohongshu }
+const ADAPTERS = { douyin, bilibili, xiaohongshu, x }
 
 const pad = (n) => String(n + 1).padStart(2, '0')
 
@@ -28,12 +29,27 @@ export function mergeVideoAudio(videoPath, audioPath, outPath) {
   return r.status === 0 && fs.existsSync(outPath)
 }
 
+export function convertToGif(videoPath, outPath) {
+  if (!getFfmpeg()) return false
+  const vf = "fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', videoPath, '-vf', vf, '-loop', '0', outPath], {
+    stdio: 'ignore',
+  })
+  return r.status === 0 && fs.existsSync(outPath)
+}
+
 /** 解析链接 → 归一化结构。opts: { comments, replies, page, quality } */
 export async function probe(input, opts = {}, cookies = {}) {
   const target = await identify(input)
-  const fetchers = makeFetchers(cookies)
-  const fetcher = requireFetcher(fetchers, target.platform)
-  const data = await ADAPTERS[target.platform].probe(fetcher, target, opts)
+  const adapter = ADAPTERS[target.platform]
+  let data
+  if (adapter?.needsCookie === false) {
+    data = await adapter.probe(null, target, opts)
+  } else {
+    const fetchers = makeFetchers(cookies)
+    const fetcher = requireFetcher(fetchers, target.platform)
+    data = await adapter.probe(fetcher, target, opts)
+  }
   return { target, data }
 }
 
@@ -73,13 +89,29 @@ export async function fetch(input, opts = {}, cookies = {}) {
   // 视频
   if (want.video && data.video?.url) {
     const base = path.join(dir, 'video')
+    const isGif = Boolean(data.video.gif)
     if (opts.dryRun) {
       const s = await probeSize(data.video.url, { headers })
-      files.push({ kind: 'video', index: 0, path: null, bytes: s.bytes, url: data.video.url })
+      files.push({ kind: isGif ? 'gif' : 'video', index: 0, path: null, bytes: s.bytes, url: data.video.url })
     } else {
       const v = await downloadFirst(base, [data.video.url, ...(data.video.backupUrls ?? [])], { headers: mediaHeaders })
       const res = { kind: 'video', index: 0, path: v.path, bytes: v.bytes }
       let videoPath = v.path
+      // X 的 GIF 实际是无音轨 mp4：默认转成真 GIF（--no-gif 可关掉）
+      if (isGif && opts.gif !== false) {
+        const gifPath = path.join(dir, 'video.gif')
+        if (convertToGif(videoPath, gifPath)) {
+          fs.rmSync(videoPath, { force: true })
+          res.kind = 'gif'
+          res.path = gifPath
+          res.bytes = fs.statSync(gifPath).size
+          res.converted = true
+          videoPath = gifPath
+        } else {
+          res.gif = false
+          process.stderr.write('提示: 没有 ffmpeg，保留 mp4 原样（未转 GIF）\n')
+        }
+      }
       if (data.video.audio?.url) {
         const a = await downloadFirst(path.join(dir, 'audio'), [data.video.audio.url, ...(data.video.audio.backupUrls ?? [])], { headers: mediaHeaders })
         const merged = path.join(dir, 'video.mp4')

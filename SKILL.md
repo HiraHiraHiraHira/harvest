@@ -1,17 +1,17 @@
 ---
 name: harvest
-description: Use when 要解析或下载抖音/B站/小红书链接里的视频、图片、评论图
+description: Use when 要解析或下载抖音/B站/小红书/X 链接里的视频、图片、GIF、评论图
 ---
 
 # harvest
 
-从一条链接里「收割」媒体：抖音（视频 / 图文 / 合辑 / 评论）、B站（视频 / 分P / opus 图文动态 / 评论）、小红书（图文 / 视频 / 评论）。
+从一条链接里「收割」媒体：抖音（视频 / 图文 / 合辑 / 评论）、B站（视频 / 分P / opus 图文动态 / 评论）、小红书（图文 / 视频 / 评论）、X（视频 / GIF / 多图）。
 
 解析和签名由 [`@ikenxuan/amagi`](https://github.com/ikenxuan/amagi) 负责，本仓库只做 CLI、归一化和落盘。**clone 即用，不需要 npm install。**
 
-## 前置：cookie（必须）
+## 前置：cookie（抖音/B站/小红书必须，X 不要）
 
-三个平台都要登录 cookie，读取优先级：
+抖音、B站、小红书要登录 cookie，读取优先级：
 
 1. 环境变量 `HARVEST_DOUYIN_COOKIE` / `HARVEST_BILIBILI_COOKIE` / `HARVEST_XIAOHONGSHU_COOKIE`
 2. `~/.config/harvest/cookies.json`：`{ "douyin": "...", "bilibili": "...", "xiaohongshu": "..." }`
@@ -93,7 +93,7 @@ node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json  # 只探测
 }
 ```
 
-`fetch --json` 返回 `{ ok, dir, probe, files: [{ kind, index, path, bytes }] }`，`kind` 为 `video | audio | image | live | liveVideo | comment`。`--dry-run` 时 `path` 为 `null`。
+`fetch --json` 返回 `{ ok, dir, probe, files: [{ kind, index, path, bytes }] }`，`kind` 为 `video | gif | audio | image | live | liveVideo | comment`。`--dry-run` 时 `path` 为 `null`。
 
 ## 退出码
 
@@ -111,5 +111,6 @@ node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json  # 只探测
 - **小红书**：链接必须带 `xsec_token`（`?xsec_token=...`），光有 `/explore/<id>` 拿不到详情；缺了会 exit 4 并提示
 - **B站**：默认取 720p（`--quality 1080p|1080p+|4k` 可调）。DASH 音视频分离，有 `ffmpeg` 会自动合成 `video.mp4`，没有则分别落 `video.m4s` + `audio.m4a` 并标 `merge:false`。CDN 主链常被 WAF 拦（567/403），CLI 自动带 `Range` 并回退 `backupUrl`。`/opus/<id>` 图文动态走 `fetchDynamicDetail` 取封面/摘要图；专栏型（`DYNAMIC_TYPE_ARTICLE`）还会查 `fetchArticleContent` 补上正文 `opus.content.paragraphs[].pic.pics` 里的内嵌图（`type: "opus"`；纯文字 opus 暂不支持）
 - **抖音**：图文里的 live 图，`--live-photo` 才会额外下动态视频；评论图/表情包在 `comments[].images` 里
+- **X**：不需要 cookie；先走官方 syndication 接口，失败自动回退 fxtwitter（会把公开链接发给第三方）。`x.com` / `twitter.com` / `t.co` 短链都认。GIF 默认转真 gif（用 ffmpeg，没有 ffmpeg 就保留 mp4），`--no-gif` 可关掉；视频走最高码率 mp4
 
 更多见 `references/platforms.md`、`references/cookies.md`、`references/output-schema.md`。

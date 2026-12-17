@@ -5,7 +5,7 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `ok` | boolean | 恒为 true（失败走 stderr + 退出码） |
-| `platform` | `douyin \| bilibili \| xiaohongshu` | 平台 |
+| `platform` | `douyin \| bilibili \| xiaohongshu \| x` | 平台 |
 | `type` | `video \| gallery \| slides \| article \| opus` | 作品形态 |
 | `id` | string | aweme_id / bvid / note_id / opus_id |
 | `title` | string | 标题或描述 |
@@ -35,7 +35,7 @@
 }
 ```
 
-- `kind`: `video | audio | image | live | liveVideo | comment`
+- `kind`: `video | gif | audio | image | live | liveVideo | comment`
 - `--dry-run` 时 `path` 为 `null`，`bytes` 为探测到的大小（可能为 null）
 - 文件名固定：`video.mp4` / `video.m4s` / `audio.m4a` / `image_01.*` / `live_01.*` / `comment_04_01.*`（序号是 1-based 的 index+1）
 

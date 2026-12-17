@@ -1,0 +1,28 @@
+{
+ "__typename": "Tweet",
+ "id_str": "2132372019018703331",
+ "text": "Moj nowy fav gif\nhttps://t.co/bdHALz41Bj",
+ "favorite_count": 4592,
+ "conversation_count": 4,
+ "created_at": "2026-12-14T07:08:01.000Z",
+ "user": {
+  "name": "🐈‍⬛ °⁷Entelo°⁷ 🐈‍⬛ᴶᵏ ᵍⁱʳˡ",
+  "screen_name": "Otyszmato"
+ },
+ "photos": [],
+ "video": {
+  "contentType": "gif",
+  "durationMs": 0,
+  "poster": "https://pbs.twimg.com/tweet_video_thumb/HZbrC0kXIAEbQCS.jpg",
+  "aspectRatio": [
+   5,
+   7
+  ],
+  "variants": [
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/tweet_video/HZbrC0kXIAEbQCS.mp4"
+   }
+  ]
+ }
+}
