@@ -15,6 +15,8 @@ export class HarvestError extends Error {
   }
 }
 
+import { nextActionFor } from './config.mjs'
+
 /** 把 amagi 失败信封（{success:false,error:{kind,code,message}}）翻译成退出码，再抛 */
 export function failFrom(result, platform) {
   const err = result?.error ?? {}
@@ -23,11 +25,11 @@ export function failFrom(result, platform) {
   const detail = err.code ? `${message} (${err.code})` : message
   switch (kind) {
     case 'auth':
-      return new HarvestError(EXIT.AUTH, `${platform} cookie 失效或未登录: ${detail}`)
+      return new HarvestError(EXIT.AUTH, `${platform} cookie 失效或未登录: ${detail}（下一步：${nextActionFor(platform)}）`)
     case 'risk':
     case 'captcha':
     case 'forbidden':
-      return new HarvestError(EXIT.RISK, `${platform} 触发风控，需要人工验证后更新 cookie: ${detail}`)
+      return new HarvestError(EXIT.RISK, `${platform} 触发风控，需要人工验证后更新 cookie: ${detail}（先在浏览器里过验证或重新扫码登录，不要反复请求；然后重试。下一步：${nextActionFor(platform)}）`)
     case 'not_found':
     case 'unavailable':
       return new HarvestError(EXIT.UNSUPPORTED, `${platform} 作品不存在或不可见: ${detail}`)

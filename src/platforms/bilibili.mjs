@@ -99,7 +99,44 @@ export function normalizeVideo(vd, page, stream) {
   }
 }
 
+/** B站 opus（图文动态）：normalize fetchDynamicDetail 的 item */
+export function normalizeOpus(item) {
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, 'B站 opus 不存在或已删除')
+  const major = item.modules?.module_dynamic?.major ?? {}
+  const opus = major.opus
+  if (!opus) {
+    throw new HarvestError(EXIT.UNSUPPORTED, `B站 opus 暂不支持该形态（major.type=${major.type ?? 'unknown'}），目前只支持图文 opus`)
+  }
+  const author = item.modules?.module_author ?? {}
+  const stat = item.modules?.module_stat ?? {}
+  const images = (opus.pics ?? [])
+    .filter((p) => p?.url)
+    .map((p, index) => ({
+      index,
+      kind: p.live_url ? 'live' : 'image',
+      url: p.url,
+      liveVideo: p.live_url || null,
+    }))
+  return {
+    platform: 'bilibili',
+    type: 'opus',
+    id: String(item.id_str ?? ''),
+    title: (opus.title ?? '').trim() || String(opus.summary?.text ?? '').trim().split('\n')[0].slice(0, 80),
+    author: { name: author.name ?? '', id: author.mid != null ? String(author.mid) : null },
+    stats: {
+      like: stat.like?.count ?? 0,
+      comment: stat.comment?.count ?? 0,
+      share: stat.forward?.count ?? 0,
+      collect: stat.favorite?.count ?? 0,
+    },
+    video: null,
+    images,
+    comments: null,
+  }
+}
+
 export async function probe(fetcher, target, opts = {}) {
+  if (target.opusId) return probeOpus(fetcher, target, opts)
   let bvid = target.bvid
   if (!bvid && target.aid) {
     const conv = await fetcher.convertAvToBv({ aid: target.aid })
@@ -124,8 +161,58 @@ export async function probe(fetcher, target, opts = {}) {
   return data
 }
 
+/** 从 fetchArticleContent 的 data 里取 opus 正文内嵌图片（按段落顺序） */
+export function opusArticlePics(article) {
+  const paras = article?.opus?.content?.paragraphs ?? []
+  const pics = []
+  for (const para of paras) {
+    for (const pic of para?.pic?.pics ?? []) if (pic?.url) pics.push(pic)
+  }
+  return pics
+}
+
+async function probeOpus(fetcher, target, opts = {}) {
+  const r = await fetcher.fetchDynamicDetail({ dynamic_id: String(target.opusId) })
+  if (!r.success) throw failFrom(r, 'bilibili')
+  const d = r.data?.data ?? r.data
+  const item = d?.item
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, 'B站作品不存在或不可见')
+  const data = normalizeOpus(item)
+  if (!data.id) data.id = String(target.opusId)
+  // 专栏型 opus（DYNAMIC_TYPE_ARTICLE）的 detail 摘要只带封面（opus.pics）；
+  // 正文里的图片要再查 fetchArticleContent 的 content.opus.content.paragraphs[].pic.pics。
+  if (item.type === 'DYNAMIC_TYPE_ARTICLE' && item.basic?.rid_str != null) {
+    try {
+      const ar = await fetcher.fetchArticleContent({ id: String(item.basic.rid_str) })
+      if (ar.success) {
+        const article = ar.data?.data ?? ar.data
+        for (const pic of opusArticlePics(article)) {
+          const url = String(pic.url).replace(/^http:\/\//i, 'https://')
+          if (data.images.some((im) => im.url === url)) continue
+          data.images.push({
+            index: data.images.length,
+            kind: pic.live_url ? 'live' : 'image',
+            url,
+            liveVideo: pic.live_url || null,
+          })
+        }
+      }
+    } catch {
+      // 正文接口失败不阻断 detail 里已拿到的封面/摘要图
+    }
+  }
+  if (!data.images.length) throw new HarvestError(EXIT.UNSUPPORTED, '这条 B站 opus 没有可下载的图片（纯文字动态暂不支持）')
+  if (opts.comments > 0) {
+    const basic = item.basic ?? {}
+    const oid = String(basic.comment_id_str ?? item.id_str ?? target.opusId)
+    const commentType = Number(basic.comment_type ?? 17)
+    data.comments = await fetchComments(fetcher, oid, { ...opts, commentType })
+  }
+  return data
+}
+
 export async function fetchComments(fetcher, oid, opts = {}) {
-  const r = await fetcher.fetchComments({ oid, type: 1, number: opts.comments ?? 20 })
+  const r = await fetcher.fetchComments({ oid, type: opts.commentType ?? 1, number: opts.comments ?? 20 })
   if (!r.success) throw failFrom(r, 'bilibili')
   const raw = r.data?.data?.replies ?? r.data?.replies ?? []
   return raw.map((c, i) => ({

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
+import fs from 'node:fs'
+import readline from 'node:readline/promises'
 import { EXIT, HarvestError } from './errors.mjs'
-import { configFileInfo, loadCookies, PLATFORMS, requestConfig } from './config.mjs'
-import { makeFetchers } from './client.mjs'
+import { configFileInfo, detectKkkConfig, loadCookies, nextActionFor, PLATFORMS, requestConfig } from './config.mjs'
+import { checkCookieLive } from './client.mjs'
 import { fetch as runFetch, probe as runProbe } from './core.mjs'
+import { answerLogin, cookieSet, PLATFORM_LABEL, pollLogin, startLogin, watchLogin } from './login.mjs'
 import { humanFetch, humanProbe, log, printJson } from './out.mjs'
 
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 
 const HELP = `harvest ${VERSION} — 抖音 / B站 / 小红书 解析与下载
 
@@ -13,6 +16,15 @@ const HELP = `harvest ${VERSION} — 抖音 / B站 / 小红书 解析与下载
   harvest probe <链接或分享文本> [选项]
   harvest fetch <链接或分享文本> --out <目录> [选项]
   harvest doctor [--live] [--json]
+  harvest login <platform>                阻塞式扫码向导（人在终端直接跑，最省事）
+  harvest login start <platform> --json   两阶段扫码（agent 用）：取二维码，输出 pngPath + terminalQr
+  harvest login poll <platform> --json    查询扫码状态；成功后自动写入 cookies.json 并 live 自检
+  harvest login answer <platform> [--code <6位验证码>] [--resend] --json
+                                          抖音短信 2FA / 小红书安全验证；--resend 重发短信验证码
+  harvest cookie set <platform> --stdin | --from-file <路径> [--no-live] [--json]
+                                          粘贴整条 Cookie 导入：自动建文件/校验字段/写权限/live 自检
+
+  platform: douyin | bilibili | xiaohongshu
 
 probe 选项:
   --json                 输出 JSON（agent 默认用这个）
@@ -33,6 +45,14 @@ fetch 选项:
   --live-photo           实况图同时下动态视频
   --dry-run              只探测大小，不落盘
 
+login / cookie 选项:
+  --no-live              成功后跳过 live 校验（离线环境/测试用）
+  --open                 取码后自动打开二维码 PNG
+  --no-open              阻塞向导不自动打开图片
+  --stdin                从标准输入读取 cookie（推荐，避免进 shell 历史/聊天记录）
+  --from-file <路径>      从文件读取 cookie
+  --resend               抖音短信 2FA 重发验证码（配合 login answer）
+
 环境变量:
   HARVEST_DOUYIN_COOKIE / HARVEST_BILIBILI_COOKIE / HARVEST_XIAOHONGSHU_COOKIE
   HARVEST_CONFIG         指定 cookies.json 路径（默认 ~/.config/harvest/cookies.json）
@@ -41,7 +61,22 @@ fetch 选项:
 退出码: 0 成功 / 1 通用错误 / 2 cookie 失效或缺失 / 3 触发风控 / 4 不支持或作品不存在 / 5 下载失败
 `
 
-const BOOL_FLAGS = new Set(['json', 'imagesOnly', 'videoOnly', 'commentImages', 'livePhoto', 'dryRun', 'live', 'help', 'version'])
+const BOOL_FLAGS = new Set([
+  'json',
+  'imagesOnly',
+  'videoOnly',
+  'commentImages',
+  'livePhoto',
+  'dryRun',
+  'live',
+  'help',
+  'version',
+  'noLive',
+  'noOpen',
+  'open',
+  'stdin',
+  'resend',
+])
 const NUM_FLAGS = new Set(['comments', 'replies', 'page', 'commentIndex', 'commentImageIndex'])
 
 function parseArgs(argv) {
@@ -74,37 +109,49 @@ async function cmdDoctor(flags) {
   const info = configFileInfo()
   const cookies = loadCookies({ kkkConfig: flags.kkkConfig })
   const nodeMajor = Number(process.versions.node.split('.')[0])
+  const kkk = flags.kkkConfig ? null : detectKkkConfig()
   const report = {
     ok: true,
     version: VERSION,
     node: process.versions.node,
+    nodeOk: nodeMajor >= 18,
     config: info,
     proxy: requestConfig().proxy ?? null,
+    kkk,
     cookies: {},
+    nextActions: {},
   }
   for (const p of PLATFORMS) {
     const cookie = cookies[p]
     report.cookies[p] = cookie
       ? { present: true, length: cookie.length, preview: `${cookie.slice(0, 12)}...` }
-      : { present: false }
+      : { present: false, next: nextActionFor(p) }
+    if (!cookie) report.nextActions[p] = nextActionFor(p)
   }
-  if (!PLATFORMS.some((p) => report.cookies[p].present)) {
-    report.ok = false
-    report.warning = '一个平台的 cookie 都没有配置'
-  } else if (nodeMajor < 18) {
+  if (!report.nodeOk) {
     report.ok = false
     report.warning = `Node.js ${process.versions.node} 太旧，需要 >=18`
+  } else if (!PLATFORMS.some((p) => report.cookies[p].present)) {
+    report.ok = false
+    report.warning = '一个平台的 cookie 都没有配置'
   }
   if (flags.live) {
-    const fetchers = makeFetchers(cookies)
     for (const p of PLATFORMS) {
-      if (!fetchers[p]) continue
+      if (!cookies[p]) continue
       try {
-        const r = await fetchers[p].fetchEmojiList()
-        report.cookies[p].live = r.success ? 'ok' : `fail: ${r.error?.kind ?? ''} ${r.error?.message ?? r.message ?? ''}`.trim()
-        if (!r.success) report.ok = false
+        const live = await checkCookieLive(p, cookies[p])
+        if (live.ok) {
+          report.cookies[p].live = 'ok'
+        } else {
+          report.cookies[p].live = `fail: ${live.kind ?? ''} ${live.message ?? ''}`.trim()
+          report.cookies[p].next = nextActionFor(p)
+          report.nextActions[p] = nextActionFor(p)
+          report.ok = false
+        }
       } catch (err) {
         report.cookies[p].live = `fail: ${err.message}`
+        report.cookies[p].next = nextActionFor(p)
+        report.nextActions[p] = nextActionFor(p)
         report.ok = false
       }
     }
@@ -113,14 +160,119 @@ async function cmdDoctor(flags) {
     printJson(report)
   } else {
     log(`harvest ${report.version}  node ${report.node}`)
+    if (!report.nodeOk) log(`警告: Node.js ${report.node} 太旧，需要 >=18`)
     log(`配置文件: ${info.exists ? info.path : `${info.path} (不存在)`}${info.exists ? ` 权限 ${info.mode}` : ''}`)
     for (const p of PLATFORMS) {
       const c = report.cookies[p]
-      log(`  ${p.padEnd(12)} ${c.present ? `已配置 (长度 ${c.length})${c.live ? ` live=${c.live}` : ''}` : '未配置（可设 HARVEST_' + p.toUpperCase() + '_COOKIE）'}`)
+      if (c.present) {
+        log(`  ${p.padEnd(12)} 已配置 (长度 ${c.length})${c.live ? ` live=${c.live}` : ''}`)
+        if (c.next) log(`               下一步: ${c.next}`)
+      } else {
+        log(`  ${p.padEnd(12)} 未配置 → ${c.next}`)
+      }
     }
+    if (kkk) log(`提示: 检测到本机 kkk 配置（含 ${kkk.platforms.join(' / ')}），可加 --kkk-config "${kkk.path}" 临时借用，无需另配 cookie`)
     if (report.warning) log(`警告: ${report.warning}`)
   }
   if (!report.ok) process.exitCode = EXIT.AUTH
+}
+
+function printLoginResult(result) {
+  const label = PLATFORM_LABEL[result.platform] ?? result.platform
+  if (result.phase === 'pending' || result.phase === 'scanned') {
+    if (result.terminalQr) log(result.terminalQr)
+    log(`[${label}] ${result.phase === 'scanned' ? '已扫码，请在手机上确认授权' : '等待扫码'}（约 ${result.qr?.expiresInSec ?? '?'} 秒内有效）`)
+    if (result.pngPath) log(`二维码图片: ${result.pngPath}`)
+    if (result.next) log(`下一步: ${result.next.command ? `${result.next.command} — ` : ''}${result.next.note ?? ''}`.trim())
+    return
+  }
+  if (result.phase === 'challenge') {
+    log(`[${label}] 需要二次验证: ${result.challenge?.instructions ?? result.next?.note ?? ''}`)
+    if (result.challenge?.imageUrl) log(`验证地址: ${result.challenge.imageUrl}`)
+    if (result.sms?.sent) log(`短信验证码已发送${result.sms.retryAfterSec ? `（${result.sms.retryAfterSec} 秒内可重发）` : ''}`)
+    if (result.error?.message) log(`错误: ${result.error.message}`)
+    if (result.next?.command) log(`下一步: ${result.next.command}`)
+    return
+  }
+  if (result.phase === 'success') {
+    log(
+      result.ok === false
+        ? `[${label}] cookie 已保存到 ${result.configPath}，但登录态校验未通过`
+        : `[${label}] 登录成功，cookie 已保存到 ${result.configPath}`,
+    )
+    if (result.live) log(`  live 校验: ${result.live.ok ? 'ok' : `失败 ${result.live.kind ?? ''} ${result.live.message ?? ''}`}`.trim())
+    for (const w of result.warnings ?? []) log(`  警告: ${w}`)
+    if (result.next?.note) log(`下一步: ${result.next.note}`)
+    return
+  }
+  log(`[${label}] ${result.phase}: ${result.error?.message ?? result.error?.kind ?? '失败'}`)
+  if (result.next?.note) log(`下一步: ${result.next.command ? `${result.next.command} — ` : ''}${result.next.note}`)
+}
+
+function printCookieSetResult(result) {
+  const label = PLATFORM_LABEL[result.platform] ?? result.platform
+  if (result.ok) log(`[${label}] cookie 已保存到 ${result.configPath}${result.live ? '（登录态校验通过）' : '（未做 live 校验）'}`)
+  else log(`[${label}] cookie 未保存：登录态校验未通过${result.live?.message ? `（${result.live.message}）` : ''}`)
+  for (const w of result.warnings ?? []) log(`  警告: ${w}`)
+  if (result.next?.note) log(`下一步: ${result.next.note}`)
+}
+
+async function readStdinAll() {
+  const chunks = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk))
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function cmdCookie(flags, positional) {
+  const sub = positional[1]
+  const platform = positional[2]
+  if (sub !== 'set') throw new HarvestError(EXIT.ERROR, `未知 cookie 子命令: ${sub ?? '(缺失)'}（用法: harvest cookie set <platform> --stdin | --from-file <路径>）`)
+  let raw = ''
+  if (flags.fromFile) {
+    raw = fs.readFileSync(flags.fromFile, 'utf8')
+  } else if (flags.stdin || !process.stdin.isTTY) {
+    raw = await readStdinAll()
+  } else {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
+    raw = await rl.question('粘贴整条 Cookie（输入不可隐藏，建议改用 --stdin 管道传入）> ')
+    rl.close()
+  }
+  const result = await cookieSet(platform, raw, flags)
+  if (flags.json) printJson(result)
+  else printCookieSetResult(result)
+  if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH
+}
+
+async function cmdLogin(flags, positional) {
+  const rawArgs = positional.slice(1)
+  let sub = rawArgs[0]
+  let platform
+  if (sub === 'start' || sub === 'poll' || sub === 'answer' || sub === 'watch') {
+    platform = rawArgs[1]
+    if (sub === 'watch') sub = 'interactive'
+  } else if (PLATFORMS.includes(sub)) {
+    // harvest login <platform> → 阻塞向导
+    platform = sub
+    sub = 'interactive'
+  } else {
+    throw new HarvestError(EXIT.ERROR, `未知 login 用法: ${rawArgs.join(' ') || '(缺失)'}（可选: harvest login <platform> | start <platform> | poll <platform> | answer <platform> --code <验证码>，platform: ${PLATFORMS.join(' / ')}）`)
+  }
+  if (sub === 'interactive') {
+    // 阻塞向导给人直接看：stdout/stderr 都是终端文本
+    const result = await watchLogin(platform, flags)
+    if (flags.json) printJson(result)
+    if (result?.ok === false) process.exitCode = result.exitCode ?? EXIT.AUTH
+    return
+  }
+  const result =
+    sub === 'start'
+      ? await startLogin(platform, flags)
+      : sub === 'poll'
+        ? await pollLogin(platform, flags)
+        : await answerLogin(platform, { code: flags.code, resend: flags.resend === true }, flags)
+  if (flags.json) printJson(result)
+  else printLoginResult(result)
+  if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH
 }
 
 async function main() {
@@ -135,6 +287,8 @@ async function main() {
   }
   const cmd = positional[0]
   if (cmd === 'doctor') return cmdDoctor(flags)
+  if (cmd === 'login') return cmdLogin(flags, positional)
+  if (cmd === 'cookie') return cmdCookie(flags, positional)
   if (cmd === 'probe' || cmd === 'fetch') {
     const input = positional.slice(1).join(' ')
     if (!input) throw new HarvestError(EXIT.ERROR, `${cmd} 需要一个链接`)

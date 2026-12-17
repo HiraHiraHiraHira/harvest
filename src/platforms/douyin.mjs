@@ -62,7 +62,8 @@ export function normalizeWork(a) {
         size: a.video.play_addr.data_size ?? null,
         width: a.video.width ?? null,
         height: a.video.height ?? null,
-        duration: a.video.duration ?? null,
+        // 抖音接口给的是毫秒；统一成秒（文档/schema 的 duration 单位是秒）
+        duration: a.video.duration != null ? Math.round(a.video.duration) / 1000 : null,
       }
     : null
 

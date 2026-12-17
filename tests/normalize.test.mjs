@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { parseLink } from '../src/url.mjs'
 import { normalizeWork, normalizeComments } from '../src/platforms/douyin.mjs'
-import { pickStream, normalizeVideo } from '../src/platforms/bilibili.mjs'
+import { pickStream, normalizeVideo, normalizeOpus, opusArticlePics } from '../src/platforms/bilibili.mjs'
 import { normalizeCard } from '../src/platforms/xiaohongshu.mjs'
 import { downloadTo } from '../src/download.mjs'
 
@@ -25,6 +25,15 @@ test('parseLink: B站 BV / av / 分P', () => {
   const av = parseLink('https://www.bilibili.com/video/av170001')
   assert.equal(av.aid, 170001)
   assert.equal(parseLink('BV16EmUz3EH1').bvid, 'BV16EmUz3EH1')
+})
+
+test('parseLink: B站 opus 图文动态', () => {
+  const o = parseLink('https://www.bilibili.com/opus/1255585039910961157?from=share')
+  assert.equal(o.platform, 'bilibili')
+  assert.equal(o.id, '1255585039910961157')
+  assert.equal(o.opusId, '1255585039910961157')
+  assert.equal(o.kind, 'opus')
+  assert.equal(parseLink('https://m.bilibili.com/opus/1234567890123456789').opusId, '1234567890123456789')
 })
 
 test('parseLink: 小红书带 xsec_token', () => {
@@ -56,6 +65,7 @@ test('douyin: 视频归一化', () => {
   assert.equal(d.video.url, 'https://example.com/v1.mp4')
   assert.equal(d.video.backupUrls.length, 1)
   assert.equal(d.video.size, 12345)
+  assert.equal(d.video.duration, 5) // 抖音接口是毫秒，归一化统一为秒
   assert.equal(d.title, '视频测试')
 })
 
@@ -89,6 +99,33 @@ test('bilibili: 选分P + 归一化', () => {
   assert.equal(d.pages.length, 2)
   assert.equal(d.video.duration, 100)
   assert.equal(d.author.name, 'UP')
+})
+
+test('bilibili: opus 图文动态归一化（多图/ live 图/ 统计）', () => {
+  const d = normalizeOpus(fixture('bili_opus.json').item)
+  assert.equal(d.platform, 'bilibili')
+  assert.equal(d.type, 'opus')
+  assert.equal(d.id, '1255585039910961157')
+  assert.equal(d.title, '[测试 opus]')
+  assert.equal(d.author.name, 'UP')
+  assert.equal(d.author.id, '3744990163373633')
+  assert.equal(d.stats.like, 10)
+  assert.equal(d.stats.comment, 20)
+  assert.equal(d.video, null)
+  assert.equal(d.images.length, 2)
+  assert.equal(d.images[0].url, 'https://example.com/opus1.png')
+  assert.equal(d.images[0].kind, 'image')
+  assert.equal(d.images[1].kind, 'live')
+  assert.equal(d.images[1].liveVideo, 'https://example.com/opus2-live.mp4')
+  assert.equal(d.comments, null)
+})
+
+test('bilibili: opus 专栏正文内嵌图片（封面之外的正文图）', () => {
+  const article = fixture('bili_opus_article.json')
+  const pics = opusArticlePics(article)
+  assert.deepEqual(pics.map((p) => p.url), ['https://example.com/inline1.png', 'https://example.com/inline2.png'])
+  assert.equal(pics[0].width, 1080)
+  assert.equal(pics[0].height, 2000)
 })
 
 test('xiaohongshu: 图文 + live 图', () => {

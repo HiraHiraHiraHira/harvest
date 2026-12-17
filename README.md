@@ -26,21 +26,31 @@ node dist/harvest.mjs doctor
 npx skills add HiraHiraHiraHira/harvest
 ```
 
-## 配置 cookie
+## 配置 cookie（向导式，不用手写文件）
 
-三个平台都需要登录 cookie：
+三个平台都需要登录 cookie。装完直接跑扫码向导，三个平台都支持：
 
 ```bash
-mkdir -p ~/.config/harvest
-cat > ~/.config/harvest/cookies.json <<'EOF'
-{ "douyin": "…", "bilibili": "…", "xiaohongshu": "…" }
-EOF
-chmod 600 ~/.config/harvest/cookies.json
+node dist/harvest.mjs login bilibili      # 终端显示二维码，App 扫码确认后自动保存并自检
+node dist/harvest.mjs login douyin        # 短信 2FA 会提示输入 6 位验证码
+node dist/harvest.mjs login xiaohongshu
 ```
 
-或者用环境变量 `HARVEST_DOUYIN_COOKIE` / `HARVEST_BILIBILI_COOKIE` / `HARVEST_XIAOHONGSHU_COOKIE`。
-本机如果装了 kkk 插件，可以临时用 `--kkk-config /path/to/config.json` 借用它的 cookie。
-怎么从浏览器取 cookie、失效症状见 [`references/cookies.md`](./references/cookies.md)。
+不方便扫码时用粘贴导入（自动清理前缀/校验字段/建目录/设权限，无需手写 JSON）：
+
+```bash
+node dist/harvest.mjs cookie set bilibili --from-file ./ck.txt
+# Windows PowerShell:  Get-Content .\ck.txt -Raw | node dist/harvest.mjs cookie set bilibili --stdin
+# macOS / Linux:        cat ck.txt | node dist/harvest.mjs cookie set bilibili --stdin
+```
+
+默认会打各平台的**真实登录态接口**校验 cookie：通过才写入，失败不写入也不覆盖原有配置（退出码 2）；确认要跳过校验直接保存可加 `--no-live`。
+
+也可以继续用环境变量 `HARVEST_DOUYIN_COOKIE` / `HARVEST_BILIBILI_COOKIE` / `HARVEST_XIAOHONGSHU_COOKIE`，或手动写 `~/.config/harvest/cookies.json`（`{ "douyin": "…", "bilibili": "…", "xiaohongshu": "…" }`，权限 600）。
+本机如果装了 kkk 插件，可以临时用 `--kkk-config /path/to/config.json` 借用它的 cookie（`doctor` 会自动探测并提示）。
+怎么取 cookie、失效症状与下一步见 [`references/cookies.md`](./references/cookies.md)。
+
+Agent 场景用两阶段 JSON 扫码（`login start` / `login poll` / `login answer`），完整引导 SOP 见 [`SKILL.md`](./SKILL.md) 的「Agent 引导 SOP」。
 
 ## 例子
 
@@ -67,10 +77,12 @@ node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json
 
 ```bash
 npm install
-npm test          # 18 个离线单测（fixtures 回放 + CLI 退出码）
+npm test          # 43 个离线单测（fixtures 回放 + CLI 退出码 + cookie 向导 + 登录状态机 mock）
 npm run build     # esbuild → dist/harvest.mjs
 npm run check     # 扫描 cookie 样式串 / 本机绝对路径
 ```
+
+`npm install` / `npm ci` 会通过 postinstall 自动应用 `patches/` 里的 `@ikenxuan/amagi` 本地补丁（修复 `resume()` 会话首次 `next()` 重新申请二维码、导致两阶段 `login start` → `login poll` 失效的问题；对应上游 issue [#208](https://github.com/ikenxuan/amagi/issues/208)，缘由与删除条件见 [`patches/README.md`](./patches/README.md)）。改动 amagi 后重建 dist 即可把补丁打进单文件产物。
 
 ## 许可
 

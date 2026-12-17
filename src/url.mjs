@@ -50,6 +50,9 @@ export function parseLink(input) {
       const page = Number(u.searchParams.get('p') || 1)
       return { platform: 'bilibili', id: aid, aid: Number(aid), page: Number.isFinite(page) && page > 0 ? page : 1 }
     }
+    // 图文动态：https://www.bilibili.com/opus/<opus_id>
+    const opus = path.match(/\/opus\/(\d+)/)
+    if (opus) return { platform: 'bilibili', id: opus[1], opusId: opus[1], kind: 'opus' }
     return null
   }
 

@@ -1,0 +1,29 @@
+{
+ "item": {
+  "id_str": "1255585039910961157",
+  "type": "DYNAMIC_TYPE_ARTICLE",
+  "basic": { "comment_id_str": "53298880", "comment_type": 12 },
+  "modules": {
+   "module_author": { "name": "UP", "mid": 3744990163373633 },
+   "module_stat": {
+    "like": { "count": 10 },
+    "comment": { "count": 20 },
+    "forward": { "count": 30 },
+    "favorite": { "count": 40 }
+   },
+   "module_dynamic": {
+    "major": {
+     "type": "MAJOR_TYPE_OPUS",
+     "opus": {
+      "title": "[测试 opus]",
+      "summary": { "text": "测试正文\n第二行" },
+      "pics": [
+       { "url": "https://example.com/opus1.png", "width": 1073, "height": 604, "live_url": "" },
+       { "url": "https://example.com/opus2.png", "width": 100, "height": 100, "live_url": "https://example.com/opus2-live.mp4" }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

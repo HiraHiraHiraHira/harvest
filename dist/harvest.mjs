@@ -8888,11 +8888,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path5) {
-      if (!path5 || typeof path5 !== "string") {
+    function lookup(path6) {
+      if (!path6 || typeof path6 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path5).toLowerCase().substr(1);
+      var extension2 = extname("x." + path6).toLowerCase().substr(1);
       if (!extension2) {
         return false;
       }
@@ -9997,11 +9997,11 @@ var require_form_data = __commonJS({
     "use strict";
     var CombinedStream = require_combined_stream();
     var util4 = __require("util");
-    var path5 = __require("path");
+    var path6 = __require("path");
     var http3 = __require("http");
     var https2 = __require("https");
     var parseUrl2 = __require("url").parse;
-    var fs5 = __require("fs");
+    var fs7 = __require("fs");
     var Stream = __require("stream").Stream;
     var crypto4 = __require("crypto");
     var mime = require_mime_types();
@@ -10074,7 +10074,7 @@ var require_form_data = __commonJS({
         if (value.end != void 0 && value.end != Infinity && value.start != void 0) {
           callback(null, value.end + 1 - (value.start ? value.start : 0));
         } else {
-          fs5.stat(value.path, function(err, stat) {
+          fs7.stat(value.path, function(err, stat) {
             if (err) {
               callback(err);
               return;
@@ -10131,11 +10131,11 @@ var require_form_data = __commonJS({
     FormData3.prototype._getContentDisposition = function(value, options) {
       var filename;
       if (typeof options.filepath === "string") {
-        filename = path5.normalize(options.filepath).replace(/\\/g, "/");
+        filename = path6.normalize(options.filepath).replace(/\\/g, "/");
       } else if (options.filename || value && (value.name || value.path)) {
-        filename = path5.basename(options.filename || value && (value.name || value.path));
+        filename = path6.basename(options.filename || value && (value.name || value.path));
       } else if (value && value.readable && hasOwn(value, "httpVersion")) {
-        filename = path5.basename(value.client._httpMessage.path || "");
+        filename = path6.basename(value.client._httpMessage.path || "");
       }
       if (filename) {
         return 'filename="' + escapeHeaderParam(filename) + '"';
@@ -10779,6 +10779,121 @@ var require_browser = __commonJS({
   }
 });
 
+// node_modules/has-flag/index.js
+var require_has_flag = __commonJS({
+  "node_modules/has-flag/index.js"(exports, module) {
+    "use strict";
+    module.exports = (flag, argv = process.argv) => {
+      const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
+      const position = argv.indexOf(prefix + flag);
+      const terminatorPosition = argv.indexOf("--");
+      return position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);
+    };
+  }
+});
+
+// node_modules/supports-color/index.js
+var require_supports_color = __commonJS({
+  "node_modules/supports-color/index.js"(exports, module) {
+    "use strict";
+    var os3 = __require("os");
+    var tty = __require("tty");
+    var hasFlag = require_has_flag();
+    var { env } = process;
+    var forceColor;
+    if (hasFlag("no-color") || hasFlag("no-colors") || hasFlag("color=false") || hasFlag("color=never")) {
+      forceColor = 0;
+    } else if (hasFlag("color") || hasFlag("colors") || hasFlag("color=true") || hasFlag("color=always")) {
+      forceColor = 1;
+    }
+    if ("FORCE_COLOR" in env) {
+      if (env.FORCE_COLOR === "true") {
+        forceColor = 1;
+      } else if (env.FORCE_COLOR === "false") {
+        forceColor = 0;
+      } else {
+        forceColor = env.FORCE_COLOR.length === 0 ? 1 : Math.min(parseInt(env.FORCE_COLOR, 10), 3);
+      }
+    }
+    function translateLevel(level) {
+      if (level === 0) {
+        return false;
+      }
+      return {
+        level,
+        hasBasic: true,
+        has256: level >= 2,
+        has16m: level >= 3
+      };
+    }
+    function supportsColor(haveStream, streamIsTTY) {
+      if (forceColor === 0) {
+        return 0;
+      }
+      if (hasFlag("color=16m") || hasFlag("color=full") || hasFlag("color=truecolor")) {
+        return 3;
+      }
+      if (hasFlag("color=256")) {
+        return 2;
+      }
+      if (haveStream && !streamIsTTY && forceColor === void 0) {
+        return 0;
+      }
+      const min = forceColor || 0;
+      if (env.TERM === "dumb") {
+        return min;
+      }
+      if (process.platform === "win32") {
+        const osRelease = os3.release().split(".");
+        if (Number(osRelease[0]) >= 10 && Number(osRelease[2]) >= 10586) {
+          return Number(osRelease[2]) >= 14931 ? 3 : 2;
+        }
+        return 1;
+      }
+      if ("CI" in env) {
+        if (["TRAVIS", "CIRCLECI", "APPVEYOR", "GITLAB_CI", "GITHUB_ACTIONS", "BUILDKITE"].some((sign) => sign in env) || env.CI_NAME === "codeship") {
+          return 1;
+        }
+        return min;
+      }
+      if ("TEAMCITY_VERSION" in env) {
+        return /^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env.TEAMCITY_VERSION) ? 1 : 0;
+      }
+      if (env.COLORTERM === "truecolor") {
+        return 3;
+      }
+      if ("TERM_PROGRAM" in env) {
+        const version3 = parseInt((env.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
+        switch (env.TERM_PROGRAM) {
+          case "iTerm.app":
+            return version3 >= 3 ? 3 : 2;
+          case "Apple_Terminal":
+            return 2;
+        }
+      }
+      if (/-256(color)?$/i.test(env.TERM)) {
+        return 2;
+      }
+      if (/^screen|^xterm|^vt100|^vt220|^rxvt|color|ansi|cygwin|linux/i.test(env.TERM)) {
+        return 1;
+      }
+      if ("COLORTERM" in env) {
+        return 1;
+      }
+      return min;
+    }
+    function getSupportLevel(stream4) {
+      const level = supportsColor(stream4, stream4 && stream4.isTTY);
+      return translateLevel(level);
+    }
+    module.exports = {
+      supportsColor: getSupportLevel,
+      stdout: translateLevel(supportsColor(true, tty.isatty(1))),
+      stderr: translateLevel(supportsColor(true, tty.isatty(2)))
+    };
+  }
+});
+
 // node_modules/debug/src/node.js
 var require_node = __commonJS({
   "node_modules/debug/src/node.js"(exports, module) {
@@ -10797,7 +10912,7 @@ var require_node = __commonJS({
     );
     exports.colors = [6, 2, 3, 4, 5, 1];
     try {
-      const supportsColor = __require("supports-color");
+      const supportsColor = require_supports_color();
       if (supportsColor && (supportsColor.stderr || supportsColor).level >= 2) {
         exports.colors = [
           20,
@@ -15027,17 +15142,17 @@ var require_codegen = __commonJS({
 var require_fs = __commonJS({
   "node_modules/protobufjs/src/util/fs.js"(exports, module) {
     "use strict";
-    var fs5 = null;
+    var fs7 = null;
     try {
-      fs5 = __require(
+      fs7 = __require(
         /* webpackIgnore: true */
         "fs"
       );
-      if (!fs5 || !fs5.readFile || !fs5.readFileSync)
-        fs5 = null;
+      if (!fs7 || !fs7.readFile || !fs7.readFileSync)
+        fs7 = null;
     } catch (e) {
     }
-    module.exports = fs5;
+    module.exports = fs7;
   }
 });
 
@@ -15047,7 +15162,7 @@ var require_fetch = __commonJS({
     "use strict";
     module.exports = fetch3;
     var asPromise = require_aspromise();
-    var fs5 = require_fs();
+    var fs7 = require_fs();
     function fetch3(filename, options, callback) {
       if (typeof options === "function") {
         callback = options;
@@ -15056,8 +15171,8 @@ var require_fetch = __commonJS({
         options = {};
       if (!callback)
         return asPromise(fetch3, this, filename, options);
-      if (!options.xhr && fs5 && fs5.readFile)
-        return fs5.readFile(filename, function fetchReadFileCallback(err, contents) {
+      if (!options.xhr && fs7 && fs7.readFile)
+        return fs7.readFile(filename, function fetchReadFileCallback(err, contents) {
           return err && typeof XMLHttpRequest !== "undefined" ? fetch3.xhr(filename, options, callback) : err ? callback(err) : callback(null, options.binary ? contents : contents.toString("utf8"));
         });
       return fetch3.xhr(filename, options, callback);
@@ -15095,13 +15210,13 @@ var require_fetch = __commonJS({
 var require_path = __commonJS({
   "node_modules/protobufjs/src/util/path.js"(exports) {
     "use strict";
-    var path5 = exports;
+    var path6 = exports;
     var urlRe = /^[a-zA-Z][a-zA-Z0-9+.-]+:\/\//;
-    function normalizeUrl(path6) {
-      if (typeof URL === "undefined" || !urlRe.test(path6))
+    function normalizeUrl(path7) {
+      if (typeof URL === "undefined" || !urlRe.test(path7))
         return null;
       try {
-        return new URL(path6).href;
+        return new URL(path7).href;
       } catch (e) {
         return null;
       }
@@ -15121,8 +15236,8 @@ var require_path = __commonJS({
        * @param {string} path Path to test
        * @returns {boolean} `true` if path is absolute
        */
-      path5.isAbsolute = function isAbsolute2(path6) {
-        return /^(?:\/|\w+:|\\\\\w+)/.test(path6);
+      path6.isAbsolute = function isAbsolute2(path7) {
+        return /^(?:\/|\w+:|\\\\\w+)/.test(path7);
       }
     );
     var normalize = (
@@ -15131,18 +15246,18 @@ var require_path = __commonJS({
        * @param {string} path Path to normalize
        * @returns {string} Normalized path
        */
-      path5.normalize = function normalize2(path6) {
-        var normalizedUrl = normalizeUrl(path6);
+      path6.normalize = function normalize2(path7) {
+        var normalizedUrl = normalizeUrl(path7);
         if (normalizedUrl)
           return normalizedUrl;
-        var firstTwoCharacters = path6.substring(0, 2);
+        var firstTwoCharacters = path7.substring(0, 2);
         var uncPrefix = "";
         if (firstTwoCharacters === "\\\\") {
           uncPrefix = firstTwoCharacters;
-          path6 = path6.substring(2);
+          path7 = path7.substring(2);
         }
-        path6 = path6.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
-        var parts = path6.split("/"), absolute = isAbsolute(path6), prefix = "";
+        path7 = path7.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+        var parts = path7.split("/"), absolute = isAbsolute(path7), prefix = "";
         if (absolute)
           prefix = parts.shift() + "/";
         for (var i = 0; i < parts.length; ) {
@@ -15161,7 +15276,7 @@ var require_path = __commonJS({
         return uncPrefix + prefix + parts.join("/");
       }
     );
-    path5.resolve = function resolve2(originPath, includePath, alreadyNormalized) {
+    path6.resolve = function resolve2(originPath, includePath, alreadyNormalized) {
       var resolvedUrl = resolveUrl(originPath, includePath);
       if (resolvedUrl)
         return resolvedUrl;
@@ -15334,18 +15449,18 @@ var require_namespace = __commonJS({
       object3.onRemove(this);
       return clearCache(this);
     };
-    Namespace.prototype.define = function define2(path5, json2) {
-      if (util4.isString(path5))
-        path5 = path5.split(".");
-      else if (!Array.isArray(path5))
+    Namespace.prototype.define = function define2(path6, json2) {
+      if (util4.isString(path6))
+        path6 = path6.split(".");
+      else if (!Array.isArray(path6))
         throw TypeError("illegal path");
-      if (path5 && path5.length && path5[0] === "")
+      if (path6 && path6.length && path6[0] === "")
         throw Error("path must be relative");
-      if (path5.length > util4.recursionLimit)
+      if (path6.length > util4.recursionLimit)
         throw Error("max depth exceeded");
       var ptr = this;
-      while (path5.length > 0) {
-        var part = path5.shift();
+      while (path6.length > 0) {
+        var part = path6.shift();
         if (ptr.nested && ptr.nested[part]) {
           ptr = ptr.nested[part];
           if (!(ptr instanceof Namespace))
@@ -15381,22 +15496,22 @@ var require_namespace = __commonJS({
       });
       return this;
     };
-    Namespace.prototype.lookup = function lookup(path5, filterTypes, parentAlreadyChecked) {
+    Namespace.prototype.lookup = function lookup(path6, filterTypes, parentAlreadyChecked) {
       if (typeof filterTypes === "boolean") {
         parentAlreadyChecked = filterTypes;
         filterTypes = void 0;
       } else if (filterTypes && !Array.isArray(filterTypes))
         filterTypes = [filterTypes];
-      if (util4.isString(path5) && path5.length) {
-        if (path5 === ".")
+      if (util4.isString(path6) && path6.length) {
+        if (path6 === ".")
           return this.root;
-        path5 = path5.split(".");
-      } else if (!path5.length)
+        path6 = path6.split(".");
+      } else if (!path6.length)
         return this;
-      var flatPath = path5.join(".");
-      if (path5[0] === "")
-        return this.root.lookup(path5.slice(1), filterTypes);
-      var found = this._lookupImpl(path5, flatPath);
+      var flatPath = path6.join(".");
+      if (path6[0] === "")
+        return this.root.lookup(path6.slice(1), filterTypes);
+      var found = this._lookupImpl(path6, flatPath);
       if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
         return found;
       }
@@ -15408,7 +15523,7 @@ var require_namespace = __commonJS({
         return null;
       var current = this;
       while (current.parent) {
-        found = current.parent._lookupImpl(path5, flatPath);
+        found = current.parent._lookupImpl(path6, flatPath);
         if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
           return found;
         }
@@ -15416,22 +15531,22 @@ var require_namespace = __commonJS({
       }
       return null;
     };
-    Namespace.prototype._lookupImpl = function lookup(path5, flatPath) {
+    Namespace.prototype._lookupImpl = function lookup(path6, flatPath) {
       if (Object.prototype.hasOwnProperty.call(this._lookupCache, flatPath)) {
         return this._lookupCache[flatPath];
       }
-      var found = this.get(path5[0]);
+      var found = this.get(path6[0]);
       var exact = null;
       if (found) {
-        if (path5.length === 1) {
+        if (path6.length === 1) {
           exact = found;
         } else if (found instanceof Namespace) {
-          path5 = path5.slice(1);
-          exact = found._lookupImpl(path5, path5.join("."));
+          path6 = path6.slice(1);
+          exact = found._lookupImpl(path6, path6.join("."));
         }
       } else {
         for (var i = 0; i < this.nestedArray.length; ++i)
-          if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path5, flatPath))) {
+          if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path6, flatPath))) {
             exact = found;
             break;
           }
@@ -15439,28 +15554,28 @@ var require_namespace = __commonJS({
       this._lookupCache[flatPath] = exact;
       return exact;
     };
-    Namespace.prototype.lookupType = function lookupType(path5) {
-      var found = this.lookup(path5, [Type]);
+    Namespace.prototype.lookupType = function lookupType(path6) {
+      var found = this.lookup(path6, [Type]);
       if (!found)
-        throw Error("no such type: " + path5);
+        throw Error("no such type: " + path6);
       return found;
     };
-    Namespace.prototype.lookupEnum = function lookupEnum(path5) {
-      var found = this.lookup(path5, [Enum]);
+    Namespace.prototype.lookupEnum = function lookupEnum(path6) {
+      var found = this.lookup(path6, [Enum]);
       if (!found)
-        throw Error("no such Enum '" + path5 + "' in " + this);
+        throw Error("no such Enum '" + path6 + "' in " + this);
       return found;
     };
-    Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path5) {
-      var found = this.lookup(path5, [Type, Enum]);
+    Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path6) {
+      var found = this.lookup(path6, [Type, Enum]);
       if (!found)
-        throw Error("no such Type or Enum '" + path5 + "' in " + this);
+        throw Error("no such Type or Enum '" + path6 + "' in " + this);
       return found;
     };
-    Namespace.prototype.lookupService = function lookupService(path5) {
-      var found = this.lookup(path5, [Service]);
+    Namespace.prototype.lookupService = function lookupService(path6) {
+      var found = this.lookup(path6, [Service]);
       if (!found)
-        throw Error("no such Service '" + path5 + "' in " + this);
+        throw Error("no such Service '" + path6 + "' in " + this);
       return found;
     };
     Namespace._configure = function(Type_, Service_, Enum_) {
@@ -17077,13 +17192,13 @@ var require_util = __commonJS({
       Object.defineProperty(object3, "$type", { value: enm, enumerable: false });
       return enm;
     };
-    util4.setProperty = function setProperty(dst, path5, value, ifNotSet) {
-      function setProp(dst2, path6, value2) {
-        var part = path6.shift();
+    util4.setProperty = function setProperty(dst, path6, value, ifNotSet) {
+      function setProp(dst2, path7, value2) {
+        var part = path7.shift();
         if (util4.isUnsafeProperty(part))
           return dst2;
-        if (path6.length > 0) {
-          dst2[part] = setProp(dst2[part] || {}, path6, value2);
+        if (path7.length > 0) {
+          dst2[part] = setProp(dst2[part] || {}, path7, value2);
         } else {
           var prevValue = dst2[part];
           if (prevValue && ifNotSet)
@@ -17096,12 +17211,12 @@ var require_util = __commonJS({
       }
       if (typeof dst !== "object")
         throw TypeError("dst must be an object");
-      if (!path5)
+      if (!path6)
         throw TypeError("path must be specified");
-      path5 = path5.split(".");
-      if (path5.length > util4.recursionLimit)
+      path6 = path6.split(".");
+      if (path6.length > util4.recursionLimit)
         throw Error("max depth exceeded");
-      return setProp(dst, path5, value);
+      return setProp(dst, path6, value);
     };
     Object.defineProperty(util4, "decorateRoot", {
       get: function() {
@@ -17681,12 +17796,12 @@ var require_object = __commonJS({
        */
       fullName: {
         get: function() {
-          var path5 = [this.name], ptr = this.parent;
+          var path6 = [this.name], ptr = this.parent;
           while (ptr) {
-            path5.unshift(ptr.name);
+            path6.unshift(ptr.name);
             ptr = ptr.parent;
           }
-          return path5.join(".");
+          return path6.join(".");
         }
       }
     });
@@ -34094,11 +34209,11 @@ var require_mime_types2 = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path5) {
-      if (!path5 || typeof path5 !== "string") {
+    function lookup(path6) {
+      if (!path6 || typeof path6 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path5).toLowerCase().slice(1);
+      var extension2 = extname("x." + path6).toLowerCase().slice(1);
       if (!extension2) {
         return false;
       }
@@ -37644,13 +37759,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports, module) {
     "use strict";
     var debug = require_src()("express:view");
-    var path5 = __require("node:path");
-    var fs5 = __require("node:fs");
-    var dirname2 = path5.dirname;
-    var basename = path5.basename;
-    var extname = path5.extname;
-    var join2 = path5.join;
-    var resolve2 = path5.resolve;
+    var path6 = __require("node:path");
+    var fs7 = __require("node:fs");
+    var dirname2 = path6.dirname;
+    var basename = path6.basename;
+    var extname = path6.extname;
+    var join2 = path6.join;
+    var resolve2 = path6.resolve;
     module.exports = View;
     function View(name, options) {
       var opts = options || {};
@@ -37679,17 +37794,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path6;
+      var path7;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name);
-      for (var i = 0; i < roots.length && !path6; i++) {
+      for (var i = 0; i < roots.length && !path7; i++) {
         var root = roots[i];
         var loc = resolve2(root, name);
         var dir = dirname2(loc);
         var file2 = basename(loc);
-        path6 = this.resolve(dir, file2);
+        path7 = this.resolve(dir, file2);
       }
-      return path6;
+      return path7;
     };
     View.prototype.render = function render(options, callback) {
       var sync = true;
@@ -37711,21 +37826,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve3(dir, file2) {
       var ext = this.ext;
-      var path6 = join2(dir, file2);
-      var stat = tryStat(path6);
+      var path7 = join2(dir, file2);
+      var stat = tryStat(path7);
       if (stat && stat.isFile()) {
-        return path6;
+        return path7;
       }
-      path6 = join2(dir, basename(file2, ext), "index" + ext);
-      stat = tryStat(path6);
+      path7 = join2(dir, basename(file2, ext), "index" + ext);
+      stat = tryStat(path7);
       if (stat && stat.isFile()) {
-        return path6;
+        return path7;
       }
     };
-    function tryStat(path6) {
-      debug('stat "%s"', path6);
+    function tryStat(path7) {
+      debug('stat "%s"', path7);
       try {
-        return fs5.statSync(path6);
+        return fs7.statSync(path7);
       } catch (e) {
         return void 0;
       }
@@ -38912,15 +39027,15 @@ var require_dist3 = __commonJS({
       let index = 0;
       function consumeUntil(end) {
         const output2 = [];
-        let path5 = "";
+        let path6 = "";
         function writePath() {
-          if (!path5)
+          if (!path6)
             return;
           output2.push({
             type: "text",
-            value: encodePath(path5)
+            value: encodePath(path6)
           });
-          path5 = "";
+          path6 = "";
         }
         while (index < chars.length) {
           const value = chars[index++];
@@ -38932,7 +39047,7 @@ var require_dist3 = __commonJS({
             if (index === chars.length) {
               throw new PathError(`Unexpected end after \\ at index ${index}`, str2);
             }
-            path5 += chars[index++];
+            path6 += chars[index++];
             continue;
           }
           if (value === ":" || value === "*") {
@@ -38976,7 +39091,7 @@ var require_dist3 = __commonJS({
           if (value === "}" || value === "(" || value === ")" || value === "[" || value === "]" || value === "+" || value === "?" || value === "!") {
             throw new PathError(`Unexpected ${value} at index ${index - 1}`, str2);
           }
-          path5 += value;
+          path6 += value;
         }
         if (end) {
           throw new PathError(`Unexpected end at index ${index}, expected ${end}`, str2);
@@ -38986,17 +39101,17 @@ var require_dist3 = __commonJS({
       }
       return new TokenData(consumeUntil(""), str2);
     }
-    function compile2(path5, options = {}) {
+    function compile2(path6, options = {}) {
       const { encode: encode5 = encodeURIComponent, delimiter = DEFAULT_DELIMITER } = options;
-      const data2 = typeof path5 === "object" ? path5 : parse4(path5, options);
+      const data2 = typeof path6 === "object" ? path6 : parse4(path6, options);
       const fn = tokensToFunction(data2.tokens, delimiter, encode5);
-      return function path6(params = {}) {
+      return function path7(params = {}) {
         const missing = [];
-        const path7 = fn(params, missing);
+        const path8 = fn(params, missing);
         if (missing.length) {
           throw new TypeError(`Missing parameters: ${missing.join(", ")}`);
         }
-        return path7;
+        return path8;
       };
     }
     function tokensToFunction(tokens, delimiter, encode5) {
@@ -39058,9 +39173,9 @@ var require_dist3 = __commonJS({
         return encodeValue(value);
       };
     }
-    function match(path5, options = {}) {
+    function match(path6, options = {}) {
       const { decode: decode4 = decodeURIComponent, delimiter = DEFAULT_DELIMITER } = options;
-      const { regexp, keys } = pathToRegexp(path5, options);
+      const { regexp, keys } = pathToRegexp(path6, options);
       const decoders = keys.map((key) => {
         if (decode4 === false)
           return NOOP_VALUE;
@@ -39072,7 +39187,7 @@ var require_dist3 = __commonJS({
         const m = regexp.exec(input2);
         if (!m)
           return false;
-        const path6 = m[0];
+        const path7 = m[0];
         const params = /* @__PURE__ */ Object.create(null);
         for (let i = 1; i < m.length; i++) {
           if (m[i] === void 0)
@@ -39081,21 +39196,21 @@ var require_dist3 = __commonJS({
           const decoder = decoders[i - 1];
           params[key.name] = decoder(m[i]);
         }
-        return { path: path6, params };
+        return { path: path7, params };
       };
     }
-    function pathToRegexp(path5, options = {}) {
+    function pathToRegexp(path6, options = {}) {
       const { delimiter = DEFAULT_DELIMITER, end = true, sensitive = false, trailing = true } = options;
       const keys = [];
       let source = "";
       let combinations = 0;
-      function process2(path6) {
-        if (Array.isArray(path6)) {
-          for (const p of path6)
+      function process2(path7) {
+        if (Array.isArray(path7)) {
+          for (const p of path7)
             process2(p);
           return;
         }
-        const data2 = typeof path6 === "object" ? path6 : parse4(path6, options);
+        const data2 = typeof path7 === "object" ? path7 : parse4(path7, options);
         flatten(data2.tokens, 0, [], (tokens) => {
           if (combinations >= 256) {
             throw new PathError("Too many path combinations", data2.originalPath);
@@ -39106,7 +39221,7 @@ var require_dist3 = __commonJS({
           combinations++;
         });
       }
-      process2(path5);
+      process2(path6);
       let pattern = `^(?:${source})`;
       if (trailing)
         pattern += "(?:" + escape2(delimiter) + "$)?";
@@ -39372,16 +39487,16 @@ var require_layer = __commonJS({
     var TRAILING_SLASH_REGEXP = /\/+$/;
     var MATCHING_GROUP_REGEXP = /\((?:\?<(.*?)>)?(?!\?)/g;
     module.exports = Layer;
-    function Layer(path5, options, fn) {
+    function Layer(path6, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path5, options, fn);
+        return new Layer(path6, options, fn);
       }
-      debug("new %o", path5);
+      debug("new %o", path6);
       const opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
-      this.rawPath = Array.isArray(path5) ? path5.flat(Infinity) : path5;
-      this.slash = path5 === "/" && opts.end === false;
+      this.rawPath = Array.isArray(path6) ? path6.flat(Infinity) : path6;
+      this.slash = path6 === "/" && opts.end === false;
       function matcher(_path) {
         if (_path instanceof RegExp) {
           const keys = [];
@@ -39420,7 +39535,7 @@ var require_layer = __commonJS({
           decode: decodeParam
         });
       }
-      this.matchers = Array.isArray(this.rawPath) ? this.rawPath.map(matcher) : [matcher(path5)];
+      this.matchers = Array.isArray(this.rawPath) ? this.rawPath.map(matcher) : [matcher(path6)];
     }
     Layer.prototype.handleError = function handleError2(error62, req, res, next) {
       const fn = this.handle;
@@ -39531,15 +39646,15 @@ var require_layer = __commonJS({
         return ret;
       }
     }
-    Layer.prototype.match = function match(path5) {
+    Layer.prototype.match = function match(path6) {
       let match2;
       let i = 0;
-      if (path5 != null) {
+      if (path6 != null) {
         if (this.slash) {
           return { params: {}, path: "", keys: [], pattern: this.rawPath };
         }
         while (!match2 && i < this.matchers.length) {
-          match2 = this.matchers[i](path5);
+          match2 = this.matchers[i](path6);
           i++;
         }
       }
@@ -39567,13 +39682,13 @@ var require_layer = __commonJS({
         throw err;
       }
     }
-    function loosen(path5) {
-      if (path5 instanceof RegExp || path5 === "/") {
-        return path5;
+    function loosen(path6) {
+      if (path6 instanceof RegExp || path6 === "/") {
+        return path6;
       }
-      return Array.isArray(path5) ? path5.map(function(p) {
+      return Array.isArray(path6) ? path6.map(function(p) {
         return loosen(p);
-      }) : String(path5).replace(TRAILING_SLASH_REGEXP, "");
+      }) : String(path6).replace(TRAILING_SLASH_REGEXP, "");
     }
   }
 });
@@ -39589,9 +39704,9 @@ var require_route = __commonJS({
     var flatten = Array.prototype.flat;
     var methods = METHODS2.map((method) => method.toLowerCase());
     module.exports = Route;
-    function Route(path5) {
-      debug("new %o", path5);
-      this.path = path5;
+    function Route(path6) {
+      debug("new %o", path6);
+      this.path = path6;
       this.stack = [];
       this.methods = /* @__PURE__ */ Object.create(null);
     }
@@ -39810,8 +39925,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        const path5 = getPathname(req);
-        if (path5 == null) {
+        const path6 = getPathname(req);
+        if (path6 == null) {
           return done(layerError);
         }
         let layer;
@@ -39821,7 +39936,7 @@ var require_router = __commonJS({
           layer = stack[idx++];
           route = layer.route;
           try {
-            match = layer.match(path5);
+            match = layer.match(path6);
           } catch (err2) {
             recordError(req, err2);
             layerError = layerError || err2;
@@ -39860,18 +39975,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handleRequest(req, res, next);
           } else {
-            trimPrefix(layer, layerError, match.path, path5);
+            trimPrefix(layer, layerError, match.path, path6);
           }
           sync = 0;
         });
       }
-      function trimPrefix(layer, layerError, layerPath, path5) {
+      function trimPrefix(layer, layerError, layerPath, path6) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path5.substring(0, layerPath.length)) {
+          if (layerPath !== path6.substring(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          const c = path5[layerPath.length];
+          const c = path6[layerPath.length];
           if (c && c !== "/") {
             next(layerError);
             return;
@@ -39895,7 +40010,7 @@ var require_router = __commonJS({
     };
     Router2.prototype.use = function use(handler) {
       let offset = 0;
-      let path5 = "/";
+      let path6 = "/";
       if (typeof handler !== "function") {
         let arg = handler;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -39903,7 +40018,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path5 = handler;
+          path6 = handler;
         }
       }
       const callbacks = flatten.call(slice.call(arguments, offset), Infinity);
@@ -39915,8 +40030,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("argument handler must be a function");
         }
-        debug("use %o %s", path5, fn.name || "<anonymous>");
-        const layer = new Layer(path5, {
+        debug("use %o %s", path6, fn.name || "<anonymous>");
+        const layer = new Layer(path6, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -39926,9 +40041,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    Router2.prototype.route = function route(path5) {
-      const route2 = new Route(path5);
-      const layer = new Layer(path5, {
+    Router2.prototype.route = function route(path6) {
+      const route2 = new Route(path6);
+      const layer = new Layer(path6, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -39950,8 +40065,8 @@ var require_router = __commonJS({
         }
         const methods2 = route ? route._methods(true) : void 0;
         if (Array.isArray(layer.rawPath)) {
-          for (const path5 of layer.rawPath) {
-            routes.push({ path: path5, methods: methods2 && methods2.slice(), router });
+          for (const path6 of layer.rawPath) {
+            routes.push({ path: path6, methods: methods2 && methods2.slice(), router });
           }
         } else {
           routes.push({ path: layer.rawPath, methods: methods2, router });
@@ -39960,8 +40075,8 @@ var require_router = __commonJS({
       return routes;
     };
     methods.concat("all").forEach(function(method) {
-      Router2.prototype[method] = function(path5) {
-        const route = this.route(path5);
+      Router2.prototype[method] = function(path6) {
+        const route = this.route(path6);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -40211,7 +40326,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path5 = "/";
+      var path6 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -40219,7 +40334,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path5 = fn;
+          path6 = fn;
         }
       }
       var fns = flatten.call(slice.call(arguments, offset), Infinity);
@@ -40229,12 +40344,12 @@ var require_application = __commonJS({
       var router = this.router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path5, fn2);
+          return router.use(path6, fn2);
         }
-        debug(".use app under %s", path5);
-        fn2.mountpath = path5;
+        debug(".use app under %s", path6);
+        fn2.mountpath = path6;
         fn2.parent = this;
-        router.use(path5, function mounted_app(req, res, next) {
+        router.use(path6, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             Object.setPrototypeOf(req, orig.request);
@@ -40246,8 +40361,8 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route(path5) {
-      return this.router.route(path5);
+    app.route = function route(path6) {
+      return this.router.route(path6);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -40290,7 +40405,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path5() {
+    app.path = function path6() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -40306,17 +40421,17 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path5) {
+      app[method] = function(path6) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path5);
+          return this.set(path6);
         }
-        var route = this.route(path5);
+        var route = this.route(path6);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all3(path5) {
-      var route = this.route(path5);
+    app.all = function all3(path6) {
+      var route = this.route(path6);
       var args = slice.call(arguments, 1);
       for (var i = 0; i < methods.length; i++) {
         route[methods[i]].apply(route, args);
@@ -41162,7 +41277,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP(hostname3) ? hostname3.split(".").reverse() : [hostname3];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path5() {
+    defineGetter(req, "path", function path6() {
       return parse4(this).pathname;
     });
     defineGetter(req, "host", function host() {
@@ -41695,32 +41810,32 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs5 = __require("fs");
+    var fs7 = __require("fs");
     var mime = require_mime_types2();
     var ms = require_ms();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path5 = __require("path");
+    var path6 = __require("path");
     var statuses = require_statuses();
     var Stream = __require("stream");
     var util4 = __require("util");
-    var extname = path5.extname;
-    var join2 = path5.join;
-    var normalize = path5.normalize;
-    var resolve2 = path5.resolve;
-    var sep = path5.sep;
+    var extname = path6.extname;
+    var join2 = path6.join;
+    var normalize = path6.normalize;
+    var resolve2 = path6.resolve;
+    var sep = path6.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module.exports = send;
-    function send(req, path6, options) {
-      return new SendStream(req, path6, options);
+    function send(req, path7, options) {
+      return new SendStream(req, path7, options);
     }
-    function SendStream(req, path6, options) {
+    function SendStream(req, path7, options) {
       Stream.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path6;
+      this.path = path7;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -41834,10 +41949,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path6) {
+    SendStream.prototype.redirect = function redirect(path7) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path6);
+        this.emit("directory", res, path7);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -41857,38 +41972,38 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe2(res) {
       var root = this._root;
       this.res = res;
-      var path6 = decode4(this.path);
-      if (path6 === -1) {
+      var path7 = decode4(this.path);
+      if (path7 === -1) {
         this.error(400);
         return res;
       }
-      if (~path6.indexOf("\0")) {
+      if (~path7.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path6) {
-          path6 = normalize("." + sep + path6);
+        if (path7) {
+          path7 = normalize("." + sep + path7);
         }
-        if (UP_PATH_REGEXP.test(path6)) {
-          debug('malicious path "%s"', path6);
+        if (UP_PATH_REGEXP.test(path7)) {
+          debug('malicious path "%s"', path7);
           this.error(403);
           return res;
         }
-        parts = path6.split(sep);
-        path6 = normalize(join2(root, path6));
+        parts = path7.split(sep);
+        path7 = normalize(join2(root, path7));
       } else {
-        if (UP_PATH_REGEXP.test(path6)) {
-          debug('malicious path "%s"', path6);
+        if (UP_PATH_REGEXP.test(path7)) {
+          debug('malicious path "%s"', path7);
           this.error(403);
           return res;
         }
-        parts = normalize(path6).split(sep);
-        path6 = resolve2(path6);
+        parts = normalize(path7).split(sep);
+        path7 = resolve2(path7);
       }
       if (containsDotFile(parts)) {
-        debug('%s dotfile "%s"', this._dotfiles, path6);
+        debug('%s dotfile "%s"', this._dotfiles, path7);
         switch (this._dotfiles) {
           case "allow":
             break;
@@ -41902,13 +42017,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path6);
+        this.sendIndex(path7);
         return res;
       }
-      this.sendFile(path6);
+      this.sendFile(path7);
       return res;
     };
-    SendStream.prototype.send = function send2(path6, stat) {
+    SendStream.prototype.send = function send2(path7, stat) {
       var len = stat.size;
       var options = this.options;
       var opts = {};
@@ -41920,9 +42035,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path6);
-      this.setHeader(path6, stat);
-      this.type(path6);
+      debug('pipe "%s"', path7);
+      this.setHeader(path7, stat);
+      this.type(path7);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -41971,30 +42086,30 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path6, opts);
+      this.stream(path7, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path6) {
+    SendStream.prototype.sendFile = function sendFile(path7) {
       var i = 0;
       var self2 = this;
-      debug('stat "%s"', path6);
-      fs5.stat(path6, function onstat(err, stat) {
-        var pathEndsWithSep = path6[path6.length - 1] === sep;
-        if (err && err.code === "ENOENT" && !extname(path6) && !pathEndsWithSep) {
+      debug('stat "%s"', path7);
+      fs7.stat(path7, function onstat(err, stat) {
+        var pathEndsWithSep = path7[path7.length - 1] === sep;
+        if (err && err.code === "ENOENT" && !extname(path7) && !pathEndsWithSep) {
           return next(err);
         }
         if (err) return self2.onStatError(err);
-        if (stat.isDirectory()) return self2.redirect(path6);
+        if (stat.isDirectory()) return self2.redirect(path7);
         if (pathEndsWithSep) return self2.error(404);
-        self2.emit("file", path6, stat);
-        self2.send(path6, stat);
+        self2.emit("file", path7, stat);
+        self2.send(path7, stat);
       });
       function next(err) {
         if (self2._extensions.length <= i) {
           return err ? self2.onStatError(err) : self2.error(404);
         }
-        var p = path6 + "." + self2._extensions[i++];
+        var p = path7 + "." + self2._extensions[i++];
         debug('stat "%s"', p);
-        fs5.stat(p, function(err2, stat) {
+        fs7.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self2.emit("file", p, stat);
@@ -42002,7 +42117,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path6) {
+    SendStream.prototype.sendIndex = function sendIndex(path7) {
       var i = -1;
       var self2 = this;
       function next(err) {
@@ -42010,9 +42125,9 @@ var require_send = __commonJS({
           if (err) return self2.onStatError(err);
           return self2.error(404);
         }
-        var p = join2(path6, self2._index[i]);
+        var p = join2(path7, self2._index[i]);
         debug('stat "%s"', p);
-        fs5.stat(p, function(err2, stat) {
+        fs7.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self2.emit("file", p, stat);
@@ -42021,10 +42136,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream4(path6, options) {
+    SendStream.prototype.stream = function stream4(path7, options) {
       var self2 = this;
       var res = this.res;
-      var stream5 = fs5.createReadStream(path6, options);
+      var stream5 = fs7.createReadStream(path7, options);
       this.emit("stream", stream5);
       stream5.pipe(res);
       function cleanup() {
@@ -42039,17 +42154,17 @@ var require_send = __commonJS({
         self2.emit("end");
       });
     };
-    SendStream.prototype.type = function type2(path6) {
+    SendStream.prototype.type = function type2(path7) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var ext = extname(path6);
+      var ext = extname(path7);
       var type3 = mime.contentType(ext) || "application/octet-stream";
       debug("content-type %s", type3);
       res.setHeader("Content-Type", type3);
     };
-    SendStream.prototype.setHeader = function setHeader(path6, stat) {
+    SendStream.prototype.setHeader = function setHeader(path7, stat) {
       var res = this.res;
-      this.emit("headers", res, path6, stat);
+      this.emit("headers", res, path7, stat);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -42107,9 +42222,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode4(path6) {
+    function decode4(path7) {
       try {
-        return decodeURIComponent(path6);
+        return decodeURIComponent(path7);
       } catch (err) {
         return -1;
       }
@@ -42253,7 +42368,7 @@ var require_response = __commonJS({
     var http3 = __require("node:http");
     var onFinished = require_on_finished();
     var mime = require_mime_types2();
-    var path5 = __require("node:path");
+    var path6 = __require("node:path");
     var pathIsAbsolute = __require("node:path").isAbsolute;
     var statuses = require_statuses();
     var sign = require_cookie_signature().sign;
@@ -42262,9 +42377,9 @@ var require_response = __commonJS({
     var setCharset = require_utils3().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path5.extname;
-    var resolve2 = path5.resolve;
-    var basename = path5.basename;
+    var extname = path6.extname;
+    var resolve2 = path6.resolve;
+    var basename = path6.basename;
     var vary = require_vary();
     var { Buffer: Buffer2 } = __require("node:buffer");
     var res = Object.create(http3.ServerResponse.prototype);
@@ -42408,26 +42523,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path6, options, callback) {
+    res.sendFile = function sendFile(path7, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path6) {
+      if (!path7) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path6 !== "string") {
+      if (typeof path7 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !pathIsAbsolute(path6)) {
+      if (!opts.root && !pathIsAbsolute(path7)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path6);
+      var pathname = encodeURI(path7);
       opts.etag = this.app.enabled("etag");
       var file2 = send(req, pathname, opts);
       sendfile(res2, file2, opts, function(err) {
@@ -42438,7 +42553,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.download = function download(path6, filename, options, callback) {
+    res.download = function download(path7, filename, options, callback) {
       var done = callback;
       var name = filename;
       var opts = options || null;
@@ -42455,7 +42570,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition.create(basename(name || path6))
+        "Content-Disposition": contentDisposition.create(basename(name || path7))
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -42468,7 +42583,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve2(path6) : path6;
+      var fullPath = !opts.root ? resolve2(path7) : path7;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type2) {
@@ -42752,11 +42867,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl2.original(req);
-        var path5 = parseUrl2(req).pathname;
-        if (path5 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path5 = "";
+        var path6 = parseUrl2(req).pathname;
+        if (path6 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path6 = "";
         }
-        var stream4 = send(req, path5, opts);
+        var stream4 = send(req, path6, opts);
         stream4.on("directory", onDirectory);
         if (setHeaders) {
           stream4.on("headers", setHeaders);
@@ -43988,43 +44103,4542 @@ var require_cjs = __commonJS({
   }
 });
 
-// src/errors.mjs
-var EXIT = {
-  OK: 0,
-  ERROR: 1,
-  AUTH: 2,
-  RISK: 3,
-  UNSUPPORTED: 4,
-  DOWNLOAD: 5
-};
-var HarvestError = class extends Error {
-  constructor(exitCode, message) {
-    super(message);
-    this.name = "HarvestError";
-    this.exitCode = exitCode;
+// node_modules/qrcode/lib/can-promise.js
+var require_can_promise = __commonJS({
+  "node_modules/qrcode/lib/can-promise.js"(exports, module) {
+    module.exports = function() {
+      return typeof Promise === "function" && Promise.prototype && Promise.prototype.then;
+    };
   }
-};
-function failFrom(result, platform) {
-  const err = result?.error ?? {};
-  const kind = err.kind ?? "unknown";
-  const message = err.message || result?.message || `${platform} \u89E3\u6790\u5931\u8D25`;
-  const detail = err.code ? `${message} (${err.code})` : message;
-  switch (kind) {
-    case "auth":
-      return new HarvestError(EXIT.AUTH, `${platform} cookie \u5931\u6548\u6216\u672A\u767B\u5F55: ${detail}`);
-    case "risk":
-    case "captcha":
-    case "forbidden":
-      return new HarvestError(EXIT.RISK, `${platform} \u89E6\u53D1\u98CE\u63A7\uFF0C\u9700\u8981\u4EBA\u5DE5\u9A8C\u8BC1\u540E\u66F4\u65B0 cookie: ${detail}`);
-    case "not_found":
-    case "unavailable":
-      return new HarvestError(EXIT.UNSUPPORTED, `${platform} \u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1: ${detail}`);
-    case "network":
-      return new HarvestError(EXIT.DOWNLOAD, `${platform} \u7F51\u7EDC\u9519\u8BEF: ${detail}`);
-    default:
-      return new HarvestError(EXIT.ERROR, `${platform} \u89E3\u6790\u5931\u8D25: ${detail}`);
+});
+
+// node_modules/qrcode/lib/core/utils.js
+var require_utils4 = __commonJS({
+  "node_modules/qrcode/lib/core/utils.js"(exports) {
+    var toSJISFunction;
+    var CODEWORDS_COUNT = [
+      0,
+      // Not used
+      26,
+      44,
+      70,
+      100,
+      134,
+      172,
+      196,
+      242,
+      292,
+      346,
+      404,
+      466,
+      532,
+      581,
+      655,
+      733,
+      815,
+      901,
+      991,
+      1085,
+      1156,
+      1258,
+      1364,
+      1474,
+      1588,
+      1706,
+      1828,
+      1921,
+      2051,
+      2185,
+      2323,
+      2465,
+      2611,
+      2761,
+      2876,
+      3034,
+      3196,
+      3362,
+      3532,
+      3706
+    ];
+    exports.getSymbolSize = function getSymbolSize(version3) {
+      if (!version3) throw new Error('"version" cannot be null or undefined');
+      if (version3 < 1 || version3 > 40) throw new Error('"version" should be in range from 1 to 40');
+      return version3 * 4 + 17;
+    };
+    exports.getSymbolTotalCodewords = function getSymbolTotalCodewords(version3) {
+      return CODEWORDS_COUNT[version3];
+    };
+    exports.getBCHDigit = function(data2) {
+      let digit = 0;
+      while (data2 !== 0) {
+        digit++;
+        data2 >>>= 1;
+      }
+      return digit;
+    };
+    exports.setToSJISFunction = function setToSJISFunction(f) {
+      if (typeof f !== "function") {
+        throw new Error('"toSJISFunc" is not a valid function.');
+      }
+      toSJISFunction = f;
+    };
+    exports.isKanjiModeEnabled = function() {
+      return typeof toSJISFunction !== "undefined";
+    };
+    exports.toSJIS = function toSJIS(kanji) {
+      return toSJISFunction(kanji);
+    };
   }
-}
+});
+
+// node_modules/qrcode/lib/core/error-correction-level.js
+var require_error_correction_level = __commonJS({
+  "node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
+    exports.L = { bit: 1 };
+    exports.M = { bit: 0 };
+    exports.Q = { bit: 3 };
+    exports.H = { bit: 2 };
+    function fromString(string4) {
+      if (typeof string4 !== "string") {
+        throw new Error("Param is not a string");
+      }
+      const lcStr = string4.toLowerCase();
+      switch (lcStr) {
+        case "l":
+        case "low":
+          return exports.L;
+        case "m":
+        case "medium":
+          return exports.M;
+        case "q":
+        case "quartile":
+          return exports.Q;
+        case "h":
+        case "high":
+          return exports.H;
+        default:
+          throw new Error("Unknown EC Level: " + string4);
+      }
+    }
+    exports.isValid = function isValid(level) {
+      return level && typeof level.bit !== "undefined" && level.bit >= 0 && level.bit < 4;
+    };
+    exports.from = function from(value, defaultValue) {
+      if (exports.isValid(value)) {
+        return value;
+      }
+      try {
+        return fromString(value);
+      } catch (e) {
+        return defaultValue;
+      }
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/bit-buffer.js
+var require_bit_buffer = __commonJS({
+  "node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
+    function BitBuffer() {
+      this.buffer = [];
+      this.length = 0;
+    }
+    BitBuffer.prototype = {
+      get: function(index) {
+        const bufIndex = Math.floor(index / 8);
+        return (this.buffer[bufIndex] >>> 7 - index % 8 & 1) === 1;
+      },
+      put: function(num, length) {
+        for (let i = 0; i < length; i++) {
+          this.putBit((num >>> length - i - 1 & 1) === 1);
+        }
+      },
+      getLengthInBits: function() {
+        return this.length;
+      },
+      putBit: function(bit) {
+        const bufIndex = Math.floor(this.length / 8);
+        if (this.buffer.length <= bufIndex) {
+          this.buffer.push(0);
+        }
+        if (bit) {
+          this.buffer[bufIndex] |= 128 >>> this.length % 8;
+        }
+        this.length++;
+      }
+    };
+    module.exports = BitBuffer;
+  }
+});
+
+// node_modules/qrcode/lib/core/bit-matrix.js
+var require_bit_matrix = __commonJS({
+  "node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
+    function BitMatrix(size) {
+      if (!size || size < 1) {
+        throw new Error("BitMatrix size must be defined and greater than 0");
+      }
+      this.size = size;
+      this.data = new Uint8Array(size * size);
+      this.reservedBit = new Uint8Array(size * size);
+    }
+    BitMatrix.prototype.set = function(row, col, value, reserved) {
+      const index = row * this.size + col;
+      this.data[index] = value;
+      if (reserved) this.reservedBit[index] = true;
+    };
+    BitMatrix.prototype.get = function(row, col) {
+      return this.data[row * this.size + col];
+    };
+    BitMatrix.prototype.xor = function(row, col, value) {
+      this.data[row * this.size + col] ^= value;
+    };
+    BitMatrix.prototype.isReserved = function(row, col) {
+      return this.reservedBit[row * this.size + col];
+    };
+    module.exports = BitMatrix;
+  }
+});
+
+// node_modules/qrcode/lib/core/alignment-pattern.js
+var require_alignment_pattern = __commonJS({
+  "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
+    var getSymbolSize = require_utils4().getSymbolSize;
+    exports.getRowColCoords = function getRowColCoords(version3) {
+      if (version3 === 1) return [];
+      const posCount = Math.floor(version3 / 7) + 2;
+      const size = getSymbolSize(version3);
+      const intervals = size === 145 ? 26 : Math.ceil((size - 13) / (2 * posCount - 2)) * 2;
+      const positions = [size - 7];
+      for (let i = 1; i < posCount - 1; i++) {
+        positions[i] = positions[i - 1] - intervals;
+      }
+      positions.push(6);
+      return positions.reverse();
+    };
+    exports.getPositions = function getPositions(version3) {
+      const coords = [];
+      const pos = exports.getRowColCoords(version3);
+      const posLength = pos.length;
+      for (let i = 0; i < posLength; i++) {
+        for (let j = 0; j < posLength; j++) {
+          if (i === 0 && j === 0 || // top-left
+          i === 0 && j === posLength - 1 || // bottom-left
+          i === posLength - 1 && j === 0) {
+            continue;
+          }
+          coords.push([pos[i], pos[j]]);
+        }
+      }
+      return coords;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/finder-pattern.js
+var require_finder_pattern = __commonJS({
+  "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
+    var getSymbolSize = require_utils4().getSymbolSize;
+    var FINDER_PATTERN_SIZE = 7;
+    exports.getPositions = function getPositions(version3) {
+      const size = getSymbolSize(version3);
+      return [
+        // top-left
+        [0, 0],
+        // top-right
+        [size - FINDER_PATTERN_SIZE, 0],
+        // bottom-left
+        [0, size - FINDER_PATTERN_SIZE]
+      ];
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/mask-pattern.js
+var require_mask_pattern = __commonJS({
+  "node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
+    exports.Patterns = {
+      PATTERN000: 0,
+      PATTERN001: 1,
+      PATTERN010: 2,
+      PATTERN011: 3,
+      PATTERN100: 4,
+      PATTERN101: 5,
+      PATTERN110: 6,
+      PATTERN111: 7
+    };
+    var PenaltyScores = {
+      N1: 3,
+      N2: 3,
+      N3: 40,
+      N4: 10
+    };
+    exports.isValid = function isValid(mask) {
+      return mask != null && mask !== "" && !isNaN(mask) && mask >= 0 && mask <= 7;
+    };
+    exports.from = function from(value) {
+      return exports.isValid(value) ? parseInt(value, 10) : void 0;
+    };
+    exports.getPenaltyN1 = function getPenaltyN1(data2) {
+      const size = data2.size;
+      let points = 0;
+      let sameCountCol = 0;
+      let sameCountRow = 0;
+      let lastCol = null;
+      let lastRow = null;
+      for (let row = 0; row < size; row++) {
+        sameCountCol = sameCountRow = 0;
+        lastCol = lastRow = null;
+        for (let col = 0; col < size; col++) {
+          let module2 = data2.get(row, col);
+          if (module2 === lastCol) {
+            sameCountCol++;
+          } else {
+            if (sameCountCol >= 5) points += PenaltyScores.N1 + (sameCountCol - 5);
+            lastCol = module2;
+            sameCountCol = 1;
+          }
+          module2 = data2.get(col, row);
+          if (module2 === lastRow) {
+            sameCountRow++;
+          } else {
+            if (sameCountRow >= 5) points += PenaltyScores.N1 + (sameCountRow - 5);
+            lastRow = module2;
+            sameCountRow = 1;
+          }
+        }
+        if (sameCountCol >= 5) points += PenaltyScores.N1 + (sameCountCol - 5);
+        if (sameCountRow >= 5) points += PenaltyScores.N1 + (sameCountRow - 5);
+      }
+      return points;
+    };
+    exports.getPenaltyN2 = function getPenaltyN2(data2) {
+      const size = data2.size;
+      let points = 0;
+      for (let row = 0; row < size - 1; row++) {
+        for (let col = 0; col < size - 1; col++) {
+          const last = data2.get(row, col) + data2.get(row, col + 1) + data2.get(row + 1, col) + data2.get(row + 1, col + 1);
+          if (last === 4 || last === 0) points++;
+        }
+      }
+      return points * PenaltyScores.N2;
+    };
+    exports.getPenaltyN3 = function getPenaltyN3(data2) {
+      const size = data2.size;
+      let points = 0;
+      let bitsCol = 0;
+      let bitsRow = 0;
+      for (let row = 0; row < size; row++) {
+        bitsCol = bitsRow = 0;
+        for (let col = 0; col < size; col++) {
+          bitsCol = bitsCol << 1 & 2047 | data2.get(row, col);
+          if (col >= 10 && (bitsCol === 1488 || bitsCol === 93)) points++;
+          bitsRow = bitsRow << 1 & 2047 | data2.get(col, row);
+          if (col >= 10 && (bitsRow === 1488 || bitsRow === 93)) points++;
+        }
+      }
+      return points * PenaltyScores.N3;
+    };
+    exports.getPenaltyN4 = function getPenaltyN4(data2) {
+      let darkCount = 0;
+      const modulesCount = data2.data.length;
+      for (let i = 0; i < modulesCount; i++) darkCount += data2.data[i];
+      const k = Math.abs(Math.ceil(darkCount * 100 / modulesCount / 5) - 10);
+      return k * PenaltyScores.N4;
+    };
+    function getMaskAt(maskPattern, i, j) {
+      switch (maskPattern) {
+        case exports.Patterns.PATTERN000:
+          return (i + j) % 2 === 0;
+        case exports.Patterns.PATTERN001:
+          return i % 2 === 0;
+        case exports.Patterns.PATTERN010:
+          return j % 3 === 0;
+        case exports.Patterns.PATTERN011:
+          return (i + j) % 3 === 0;
+        case exports.Patterns.PATTERN100:
+          return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 === 0;
+        case exports.Patterns.PATTERN101:
+          return i * j % 2 + i * j % 3 === 0;
+        case exports.Patterns.PATTERN110:
+          return (i * j % 2 + i * j % 3) % 2 === 0;
+        case exports.Patterns.PATTERN111:
+          return (i * j % 3 + (i + j) % 2) % 2 === 0;
+        default:
+          throw new Error("bad maskPattern:" + maskPattern);
+      }
+    }
+    exports.applyMask = function applyMask(pattern, data2) {
+      const size = data2.size;
+      for (let col = 0; col < size; col++) {
+        for (let row = 0; row < size; row++) {
+          if (data2.isReserved(row, col)) continue;
+          data2.xor(row, col, getMaskAt(pattern, row, col));
+        }
+      }
+    };
+    exports.getBestMask = function getBestMask(data2, setupFormatFunc) {
+      const numPatterns = Object.keys(exports.Patterns).length;
+      let bestPattern = 0;
+      let lowerPenalty = Infinity;
+      for (let p = 0; p < numPatterns; p++) {
+        setupFormatFunc(p);
+        exports.applyMask(p, data2);
+        const penalty = exports.getPenaltyN1(data2) + exports.getPenaltyN2(data2) + exports.getPenaltyN3(data2) + exports.getPenaltyN4(data2);
+        exports.applyMask(p, data2);
+        if (penalty < lowerPenalty) {
+          lowerPenalty = penalty;
+          bestPattern = p;
+        }
+      }
+      return bestPattern;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/error-correction-code.js
+var require_error_correction_code = __commonJS({
+  "node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
+    var ECLevel = require_error_correction_level();
+    var EC_BLOCKS_TABLE = [
+      // L  M  Q  H
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      2,
+      2,
+      1,
+      2,
+      2,
+      4,
+      1,
+      2,
+      4,
+      4,
+      2,
+      4,
+      4,
+      4,
+      2,
+      4,
+      6,
+      5,
+      2,
+      4,
+      6,
+      6,
+      2,
+      5,
+      8,
+      8,
+      4,
+      5,
+      8,
+      8,
+      4,
+      5,
+      8,
+      11,
+      4,
+      8,
+      10,
+      11,
+      4,
+      9,
+      12,
+      16,
+      4,
+      9,
+      16,
+      16,
+      6,
+      10,
+      12,
+      18,
+      6,
+      10,
+      17,
+      16,
+      6,
+      11,
+      16,
+      19,
+      6,
+      13,
+      18,
+      21,
+      7,
+      14,
+      21,
+      25,
+      8,
+      16,
+      20,
+      25,
+      8,
+      17,
+      23,
+      25,
+      9,
+      17,
+      23,
+      34,
+      9,
+      18,
+      25,
+      30,
+      10,
+      20,
+      27,
+      32,
+      12,
+      21,
+      29,
+      35,
+      12,
+      23,
+      34,
+      37,
+      12,
+      25,
+      34,
+      40,
+      13,
+      26,
+      35,
+      42,
+      14,
+      28,
+      38,
+      45,
+      15,
+      29,
+      40,
+      48,
+      16,
+      31,
+      43,
+      51,
+      17,
+      33,
+      45,
+      54,
+      18,
+      35,
+      48,
+      57,
+      19,
+      37,
+      51,
+      60,
+      19,
+      38,
+      53,
+      63,
+      20,
+      40,
+      56,
+      66,
+      21,
+      43,
+      59,
+      70,
+      22,
+      45,
+      62,
+      74,
+      24,
+      47,
+      65,
+      77,
+      25,
+      49,
+      68,
+      81
+    ];
+    var EC_CODEWORDS_TABLE = [
+      // L  M  Q  H
+      7,
+      10,
+      13,
+      17,
+      10,
+      16,
+      22,
+      28,
+      15,
+      26,
+      36,
+      44,
+      20,
+      36,
+      52,
+      64,
+      26,
+      48,
+      72,
+      88,
+      36,
+      64,
+      96,
+      112,
+      40,
+      72,
+      108,
+      130,
+      48,
+      88,
+      132,
+      156,
+      60,
+      110,
+      160,
+      192,
+      72,
+      130,
+      192,
+      224,
+      80,
+      150,
+      224,
+      264,
+      96,
+      176,
+      260,
+      308,
+      104,
+      198,
+      288,
+      352,
+      120,
+      216,
+      320,
+      384,
+      132,
+      240,
+      360,
+      432,
+      144,
+      280,
+      408,
+      480,
+      168,
+      308,
+      448,
+      532,
+      180,
+      338,
+      504,
+      588,
+      196,
+      364,
+      546,
+      650,
+      224,
+      416,
+      600,
+      700,
+      224,
+      442,
+      644,
+      750,
+      252,
+      476,
+      690,
+      816,
+      270,
+      504,
+      750,
+      900,
+      300,
+      560,
+      810,
+      960,
+      312,
+      588,
+      870,
+      1050,
+      336,
+      644,
+      952,
+      1110,
+      360,
+      700,
+      1020,
+      1200,
+      390,
+      728,
+      1050,
+      1260,
+      420,
+      784,
+      1140,
+      1350,
+      450,
+      812,
+      1200,
+      1440,
+      480,
+      868,
+      1290,
+      1530,
+      510,
+      924,
+      1350,
+      1620,
+      540,
+      980,
+      1440,
+      1710,
+      570,
+      1036,
+      1530,
+      1800,
+      570,
+      1064,
+      1590,
+      1890,
+      600,
+      1120,
+      1680,
+      1980,
+      630,
+      1204,
+      1770,
+      2100,
+      660,
+      1260,
+      1860,
+      2220,
+      720,
+      1316,
+      1950,
+      2310,
+      750,
+      1372,
+      2040,
+      2430
+    ];
+    exports.getBlocksCount = function getBlocksCount(version3, errorCorrectionLevel) {
+      switch (errorCorrectionLevel) {
+        case ECLevel.L:
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 0];
+        case ECLevel.M:
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 1];
+        case ECLevel.Q:
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 2];
+        case ECLevel.H:
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 3];
+        default:
+          return void 0;
+      }
+    };
+    exports.getTotalCodewordsCount = function getTotalCodewordsCount(version3, errorCorrectionLevel) {
+      switch (errorCorrectionLevel) {
+        case ECLevel.L:
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 0];
+        case ECLevel.M:
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 1];
+        case ECLevel.Q:
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 2];
+        case ECLevel.H:
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 3];
+        default:
+          return void 0;
+      }
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/galois-field.js
+var require_galois_field = __commonJS({
+  "node_modules/qrcode/lib/core/galois-field.js"(exports) {
+    var EXP_TABLE = new Uint8Array(512);
+    var LOG_TABLE = new Uint8Array(256);
+    (function initTables() {
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        EXP_TABLE[i] = x;
+        LOG_TABLE[x] = i;
+        x <<= 1;
+        if (x & 256) {
+          x ^= 285;
+        }
+      }
+      for (let i = 255; i < 512; i++) {
+        EXP_TABLE[i] = EXP_TABLE[i - 255];
+      }
+    })();
+    exports.log = function log2(n) {
+      if (n < 1) throw new Error("log(" + n + ")");
+      return LOG_TABLE[n];
+    };
+    exports.exp = function exp(n) {
+      return EXP_TABLE[n];
+    };
+    exports.mul = function mul(x, y) {
+      if (x === 0 || y === 0) return 0;
+      return EXP_TABLE[LOG_TABLE[x] + LOG_TABLE[y]];
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/polynomial.js
+var require_polynomial = __commonJS({
+  "node_modules/qrcode/lib/core/polynomial.js"(exports) {
+    var GF = require_galois_field();
+    exports.mul = function mul(p1, p2) {
+      const coeff = new Uint8Array(p1.length + p2.length - 1);
+      for (let i = 0; i < p1.length; i++) {
+        for (let j = 0; j < p2.length; j++) {
+          coeff[i + j] ^= GF.mul(p1[i], p2[j]);
+        }
+      }
+      return coeff;
+    };
+    exports.mod = function mod(divident, divisor) {
+      let result = new Uint8Array(divident);
+      while (result.length - divisor.length >= 0) {
+        const coeff = result[0];
+        for (let i = 0; i < divisor.length; i++) {
+          result[i] ^= GF.mul(divisor[i], coeff);
+        }
+        let offset = 0;
+        while (offset < result.length && result[offset] === 0) offset++;
+        result = result.slice(offset);
+      }
+      return result;
+    };
+    exports.generateECPolynomial = function generateECPolynomial(degree) {
+      let poly = new Uint8Array([1]);
+      for (let i = 0; i < degree; i++) {
+        poly = exports.mul(poly, new Uint8Array([1, GF.exp(i)]));
+      }
+      return poly;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/reed-solomon-encoder.js
+var require_reed_solomon_encoder = __commonJS({
+  "node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
+    var Polynomial = require_polynomial();
+    function ReedSolomonEncoder(degree) {
+      this.genPoly = void 0;
+      this.degree = degree;
+      if (this.degree) this.initialize(this.degree);
+    }
+    ReedSolomonEncoder.prototype.initialize = function initialize(degree) {
+      this.degree = degree;
+      this.genPoly = Polynomial.generateECPolynomial(this.degree);
+    };
+    ReedSolomonEncoder.prototype.encode = function encode5(data2) {
+      if (!this.genPoly) {
+        throw new Error("Encoder not initialized");
+      }
+      const paddedData = new Uint8Array(data2.length + this.degree);
+      paddedData.set(data2);
+      const remainder = Polynomial.mod(paddedData, this.genPoly);
+      const start = this.degree - remainder.length;
+      if (start > 0) {
+        const buff = new Uint8Array(this.degree);
+        buff.set(remainder, start);
+        return buff;
+      }
+      return remainder;
+    };
+    module.exports = ReedSolomonEncoder;
+  }
+});
+
+// node_modules/qrcode/lib/core/version-check.js
+var require_version_check = __commonJS({
+  "node_modules/qrcode/lib/core/version-check.js"(exports) {
+    exports.isValid = function isValid(version3) {
+      return !isNaN(version3) && version3 >= 1 && version3 <= 40;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/regex.js
+var require_regex = __commonJS({
+  "node_modules/qrcode/lib/core/regex.js"(exports) {
+    var numeric = "[0-9]+";
+    var alphanumeric = "[A-Z $%*+\\-./:]+";
+    var kanji = "(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";
+    kanji = kanji.replace(/u/g, "\\u");
+    var byte = "(?:(?![A-Z0-9 $%*+\\-./:]|" + kanji + ")(?:.|[\r\n]))+";
+    exports.KANJI = new RegExp(kanji, "g");
+    exports.BYTE_KANJI = new RegExp("[^A-Z0-9 $%*+\\-./:]+", "g");
+    exports.BYTE = new RegExp(byte, "g");
+    exports.NUMERIC = new RegExp(numeric, "g");
+    exports.ALPHANUMERIC = new RegExp(alphanumeric, "g");
+    var TEST_KANJI = new RegExp("^" + kanji + "$");
+    var TEST_NUMERIC = new RegExp("^" + numeric + "$");
+    var TEST_ALPHANUMERIC = new RegExp("^[A-Z0-9 $%*+\\-./:]+$");
+    exports.testKanji = function testKanji(str2) {
+      return TEST_KANJI.test(str2);
+    };
+    exports.testNumeric = function testNumeric(str2) {
+      return TEST_NUMERIC.test(str2);
+    };
+    exports.testAlphanumeric = function testAlphanumeric(str2) {
+      return TEST_ALPHANUMERIC.test(str2);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/mode.js
+var require_mode = __commonJS({
+  "node_modules/qrcode/lib/core/mode.js"(exports) {
+    var VersionCheck = require_version_check();
+    var Regex = require_regex();
+    exports.NUMERIC = {
+      id: "Numeric",
+      bit: 1 << 0,
+      ccBits: [10, 12, 14]
+    };
+    exports.ALPHANUMERIC = {
+      id: "Alphanumeric",
+      bit: 1 << 1,
+      ccBits: [9, 11, 13]
+    };
+    exports.BYTE = {
+      id: "Byte",
+      bit: 1 << 2,
+      ccBits: [8, 16, 16]
+    };
+    exports.KANJI = {
+      id: "Kanji",
+      bit: 1 << 3,
+      ccBits: [8, 10, 12]
+    };
+    exports.MIXED = {
+      bit: -1
+    };
+    exports.getCharCountIndicator = function getCharCountIndicator(mode, version3) {
+      if (!mode.ccBits) throw new Error("Invalid mode: " + mode);
+      if (!VersionCheck.isValid(version3)) {
+        throw new Error("Invalid version: " + version3);
+      }
+      if (version3 >= 1 && version3 < 10) return mode.ccBits[0];
+      else if (version3 < 27) return mode.ccBits[1];
+      return mode.ccBits[2];
+    };
+    exports.getBestModeForData = function getBestModeForData(dataStr) {
+      if (Regex.testNumeric(dataStr)) return exports.NUMERIC;
+      else if (Regex.testAlphanumeric(dataStr)) return exports.ALPHANUMERIC;
+      else if (Regex.testKanji(dataStr)) return exports.KANJI;
+      else return exports.BYTE;
+    };
+    exports.toString = function toString3(mode) {
+      if (mode && mode.id) return mode.id;
+      throw new Error("Invalid mode");
+    };
+    exports.isValid = function isValid(mode) {
+      return mode && mode.bit && mode.ccBits;
+    };
+    function fromString(string4) {
+      if (typeof string4 !== "string") {
+        throw new Error("Param is not a string");
+      }
+      const lcStr = string4.toLowerCase();
+      switch (lcStr) {
+        case "numeric":
+          return exports.NUMERIC;
+        case "alphanumeric":
+          return exports.ALPHANUMERIC;
+        case "kanji":
+          return exports.KANJI;
+        case "byte":
+          return exports.BYTE;
+        default:
+          throw new Error("Unknown mode: " + string4);
+      }
+    }
+    exports.from = function from(value, defaultValue) {
+      if (exports.isValid(value)) {
+        return value;
+      }
+      try {
+        return fromString(value);
+      } catch (e) {
+        return defaultValue;
+      }
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/version.js
+var require_version = __commonJS({
+  "node_modules/qrcode/lib/core/version.js"(exports) {
+    var Utils = require_utils4();
+    var ECCode = require_error_correction_code();
+    var ECLevel = require_error_correction_level();
+    var Mode = require_mode();
+    var VersionCheck = require_version_check();
+    var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+    var G18_BCH = Utils.getBCHDigit(G18);
+    function getBestVersionForDataLength(mode, length, errorCorrectionLevel) {
+      for (let currentVersion = 1; currentVersion <= 40; currentVersion++) {
+        if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, mode)) {
+          return currentVersion;
+        }
+      }
+      return void 0;
+    }
+    function getReservedBitsCount(mode, version3) {
+      return Mode.getCharCountIndicator(mode, version3) + 4;
+    }
+    function getTotalBitsFromDataArray(segments, version3) {
+      let totalBits = 0;
+      segments.forEach(function(data2) {
+        const reservedBits = getReservedBitsCount(data2.mode, version3);
+        totalBits += reservedBits + data2.getBitsLength();
+      });
+      return totalBits;
+    }
+    function getBestVersionForMixedData(segments, errorCorrectionLevel) {
+      for (let currentVersion = 1; currentVersion <= 40; currentVersion++) {
+        const length = getTotalBitsFromDataArray(segments, currentVersion);
+        if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, Mode.MIXED)) {
+          return currentVersion;
+        }
+      }
+      return void 0;
+    }
+    exports.from = function from(value, defaultValue) {
+      if (VersionCheck.isValid(value)) {
+        return parseInt(value, 10);
+      }
+      return defaultValue;
+    };
+    exports.getCapacity = function getCapacity(version3, errorCorrectionLevel, mode) {
+      if (!VersionCheck.isValid(version3)) {
+        throw new Error("Invalid QR Code version");
+      }
+      if (typeof mode === "undefined") mode = Mode.BYTE;
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
+      const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
+      if (mode === Mode.MIXED) return dataTotalCodewordsBits;
+      const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode, version3);
+      switch (mode) {
+        case Mode.NUMERIC:
+          return Math.floor(usableBits / 10 * 3);
+        case Mode.ALPHANUMERIC:
+          return Math.floor(usableBits / 11 * 2);
+        case Mode.KANJI:
+          return Math.floor(usableBits / 13);
+        case Mode.BYTE:
+        default:
+          return Math.floor(usableBits / 8);
+      }
+    };
+    exports.getBestVersionForData = function getBestVersionForData(data2, errorCorrectionLevel) {
+      let seg;
+      const ecl = ECLevel.from(errorCorrectionLevel, ECLevel.M);
+      if (Array.isArray(data2)) {
+        if (data2.length > 1) {
+          return getBestVersionForMixedData(data2, ecl);
+        }
+        if (data2.length === 0) {
+          return 1;
+        }
+        seg = data2[0];
+      } else {
+        seg = data2;
+      }
+      return getBestVersionForDataLength(seg.mode, seg.getLength(), ecl);
+    };
+    exports.getEncodedBits = function getEncodedBits(version3) {
+      if (!VersionCheck.isValid(version3) || version3 < 7) {
+        throw new Error("Invalid QR Code version");
+      }
+      let d = version3 << 12;
+      while (Utils.getBCHDigit(d) - G18_BCH >= 0) {
+        d ^= G18 << Utils.getBCHDigit(d) - G18_BCH;
+      }
+      return version3 << 12 | d;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/format-info.js
+var require_format_info = __commonJS({
+  "node_modules/qrcode/lib/core/format-info.js"(exports) {
+    var Utils = require_utils4();
+    var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+    var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+    var G15_BCH = Utils.getBCHDigit(G15);
+    exports.getEncodedBits = function getEncodedBits(errorCorrectionLevel, mask) {
+      const data2 = errorCorrectionLevel.bit << 3 | mask;
+      let d = data2 << 10;
+      while (Utils.getBCHDigit(d) - G15_BCH >= 0) {
+        d ^= G15 << Utils.getBCHDigit(d) - G15_BCH;
+      }
+      return (data2 << 10 | d) ^ G15_MASK;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/numeric-data.js
+var require_numeric_data = __commonJS({
+  "node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
+    var Mode = require_mode();
+    function NumericData(data2) {
+      this.mode = Mode.NUMERIC;
+      this.data = data2.toString();
+    }
+    NumericData.getBitsLength = function getBitsLength(length) {
+      return 10 * Math.floor(length / 3) + (length % 3 ? length % 3 * 3 + 1 : 0);
+    };
+    NumericData.prototype.getLength = function getLength() {
+      return this.data.length;
+    };
+    NumericData.prototype.getBitsLength = function getBitsLength() {
+      return NumericData.getBitsLength(this.data.length);
+    };
+    NumericData.prototype.write = function write(bitBuffer) {
+      let i, group, value;
+      for (i = 0; i + 3 <= this.data.length; i += 3) {
+        group = this.data.substr(i, 3);
+        value = parseInt(group, 10);
+        bitBuffer.put(value, 10);
+      }
+      const remainingNum = this.data.length - i;
+      if (remainingNum > 0) {
+        group = this.data.substr(i);
+        value = parseInt(group, 10);
+        bitBuffer.put(value, remainingNum * 3 + 1);
+      }
+    };
+    module.exports = NumericData;
+  }
+});
+
+// node_modules/qrcode/lib/core/alphanumeric-data.js
+var require_alphanumeric_data = __commonJS({
+  "node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
+    var Mode = require_mode();
+    var ALPHA_NUM_CHARS = [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
+      "M",
+      "N",
+      "O",
+      "P",
+      "Q",
+      "R",
+      "S",
+      "T",
+      "U",
+      "V",
+      "W",
+      "X",
+      "Y",
+      "Z",
+      " ",
+      "$",
+      "%",
+      "*",
+      "+",
+      "-",
+      ".",
+      "/",
+      ":"
+    ];
+    function AlphanumericData(data2) {
+      this.mode = Mode.ALPHANUMERIC;
+      this.data = data2;
+    }
+    AlphanumericData.getBitsLength = function getBitsLength(length) {
+      return 11 * Math.floor(length / 2) + 6 * (length % 2);
+    };
+    AlphanumericData.prototype.getLength = function getLength() {
+      return this.data.length;
+    };
+    AlphanumericData.prototype.getBitsLength = function getBitsLength() {
+      return AlphanumericData.getBitsLength(this.data.length);
+    };
+    AlphanumericData.prototype.write = function write(bitBuffer) {
+      let i;
+      for (i = 0; i + 2 <= this.data.length; i += 2) {
+        let value = ALPHA_NUM_CHARS.indexOf(this.data[i]) * 45;
+        value += ALPHA_NUM_CHARS.indexOf(this.data[i + 1]);
+        bitBuffer.put(value, 11);
+      }
+      if (this.data.length % 2) {
+        bitBuffer.put(ALPHA_NUM_CHARS.indexOf(this.data[i]), 6);
+      }
+    };
+    module.exports = AlphanumericData;
+  }
+});
+
+// node_modules/qrcode/lib/core/byte-data.js
+var require_byte_data = __commonJS({
+  "node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
+    var Mode = require_mode();
+    function ByteData(data2) {
+      this.mode = Mode.BYTE;
+      if (typeof data2 === "string") {
+        this.data = new TextEncoder().encode(data2);
+      } else {
+        this.data = new Uint8Array(data2);
+      }
+    }
+    ByteData.getBitsLength = function getBitsLength(length) {
+      return length * 8;
+    };
+    ByteData.prototype.getLength = function getLength() {
+      return this.data.length;
+    };
+    ByteData.prototype.getBitsLength = function getBitsLength() {
+      return ByteData.getBitsLength(this.data.length);
+    };
+    ByteData.prototype.write = function(bitBuffer) {
+      for (let i = 0, l = this.data.length; i < l; i++) {
+        bitBuffer.put(this.data[i], 8);
+      }
+    };
+    module.exports = ByteData;
+  }
+});
+
+// node_modules/qrcode/lib/core/kanji-data.js
+var require_kanji_data = __commonJS({
+  "node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
+    var Mode = require_mode();
+    var Utils = require_utils4();
+    function KanjiData(data2) {
+      this.mode = Mode.KANJI;
+      this.data = data2;
+    }
+    KanjiData.getBitsLength = function getBitsLength(length) {
+      return length * 13;
+    };
+    KanjiData.prototype.getLength = function getLength() {
+      return this.data.length;
+    };
+    KanjiData.prototype.getBitsLength = function getBitsLength() {
+      return KanjiData.getBitsLength(this.data.length);
+    };
+    KanjiData.prototype.write = function(bitBuffer) {
+      let i;
+      for (i = 0; i < this.data.length; i++) {
+        let value = Utils.toSJIS(this.data[i]);
+        if (value >= 33088 && value <= 40956) {
+          value -= 33088;
+        } else if (value >= 57408 && value <= 60351) {
+          value -= 49472;
+        } else {
+          throw new Error(
+            "Invalid SJIS character: " + this.data[i] + "\nMake sure your charset is UTF-8"
+          );
+        }
+        value = (value >>> 8 & 255) * 192 + (value & 255);
+        bitBuffer.put(value, 13);
+      }
+    };
+    module.exports = KanjiData;
+  }
+});
+
+// node_modules/dijkstrajs/dijkstra.js
+var require_dijkstra = __commonJS({
+  "node_modules/dijkstrajs/dijkstra.js"(exports, module) {
+    "use strict";
+    var dijkstra = {
+      single_source_shortest_paths: function(graph, s, d) {
+        var predecessors = {};
+        var costs = {};
+        costs[s] = 0;
+        var open2 = dijkstra.PriorityQueue.make();
+        open2.push(s, 0);
+        var closest, u, v, cost_of_s_to_u, adjacent_nodes, cost_of_e, cost_of_s_to_u_plus_cost_of_e, cost_of_s_to_v, first_visit;
+        while (!open2.empty()) {
+          closest = open2.pop();
+          u = closest.value;
+          cost_of_s_to_u = closest.cost;
+          adjacent_nodes = graph[u] || {};
+          for (v in adjacent_nodes) {
+            if (adjacent_nodes.hasOwnProperty(v)) {
+              cost_of_e = adjacent_nodes[v];
+              cost_of_s_to_u_plus_cost_of_e = cost_of_s_to_u + cost_of_e;
+              cost_of_s_to_v = costs[v];
+              first_visit = typeof costs[v] === "undefined";
+              if (first_visit || cost_of_s_to_v > cost_of_s_to_u_plus_cost_of_e) {
+                costs[v] = cost_of_s_to_u_plus_cost_of_e;
+                open2.push(v, cost_of_s_to_u_plus_cost_of_e);
+                predecessors[v] = u;
+              }
+            }
+          }
+        }
+        if (typeof d !== "undefined" && typeof costs[d] === "undefined") {
+          var msg = ["Could not find a path from ", s, " to ", d, "."].join("");
+          throw new Error(msg);
+        }
+        return predecessors;
+      },
+      extract_shortest_path_from_predecessor_list: function(predecessors, d) {
+        var nodes = [];
+        var u = d;
+        var predecessor;
+        while (u) {
+          nodes.push(u);
+          predecessor = predecessors[u];
+          u = predecessors[u];
+        }
+        nodes.reverse();
+        return nodes;
+      },
+      find_path: function(graph, s, d) {
+        var predecessors = dijkstra.single_source_shortest_paths(graph, s, d);
+        return dijkstra.extract_shortest_path_from_predecessor_list(
+          predecessors,
+          d
+        );
+      },
+      /**
+       * A very naive priority queue implementation.
+       */
+      PriorityQueue: {
+        make: function(opts) {
+          var T2 = dijkstra.PriorityQueue, t = {}, key;
+          opts = opts || {};
+          for (key in T2) {
+            if (T2.hasOwnProperty(key)) {
+              t[key] = T2[key];
+            }
+          }
+          t.queue = [];
+          t.sorter = opts.sorter || T2.default_sorter;
+          return t;
+        },
+        default_sorter: function(a, b) {
+          return a.cost - b.cost;
+        },
+        /**
+         * Add a new item to the queue and ensure the highest priority element
+         * is at the front of the queue.
+         */
+        push: function(value, cost) {
+          var item = { value, cost };
+          this.queue.push(item);
+          this.queue.sort(this.sorter);
+        },
+        /**
+         * Return the highest priority element in the queue.
+         */
+        pop: function() {
+          return this.queue.shift();
+        },
+        empty: function() {
+          return this.queue.length === 0;
+        }
+      }
+    };
+    if (typeof module !== "undefined") {
+      module.exports = dijkstra;
+    }
+  }
+});
+
+// node_modules/qrcode/lib/core/segments.js
+var require_segments = __commonJS({
+  "node_modules/qrcode/lib/core/segments.js"(exports) {
+    var Mode = require_mode();
+    var NumericData = require_numeric_data();
+    var AlphanumericData = require_alphanumeric_data();
+    var ByteData = require_byte_data();
+    var KanjiData = require_kanji_data();
+    var Regex = require_regex();
+    var Utils = require_utils4();
+    var dijkstra = require_dijkstra();
+    function getStringByteLength(str2) {
+      return unescape(encodeURIComponent(str2)).length;
+    }
+    function getSegments(regex, mode, str2) {
+      const segments = [];
+      let result;
+      while ((result = regex.exec(str2)) !== null) {
+        segments.push({
+          data: result[0],
+          index: result.index,
+          mode,
+          length: result[0].length
+        });
+      }
+      return segments;
+    }
+    function getSegmentsFromString(dataStr) {
+      const numSegs = getSegments(Regex.NUMERIC, Mode.NUMERIC, dataStr);
+      const alphaNumSegs = getSegments(Regex.ALPHANUMERIC, Mode.ALPHANUMERIC, dataStr);
+      let byteSegs;
+      let kanjiSegs;
+      if (Utils.isKanjiModeEnabled()) {
+        byteSegs = getSegments(Regex.BYTE, Mode.BYTE, dataStr);
+        kanjiSegs = getSegments(Regex.KANJI, Mode.KANJI, dataStr);
+      } else {
+        byteSegs = getSegments(Regex.BYTE_KANJI, Mode.BYTE, dataStr);
+        kanjiSegs = [];
+      }
+      const segs = numSegs.concat(alphaNumSegs, byteSegs, kanjiSegs);
+      return segs.sort(function(s1, s2) {
+        return s1.index - s2.index;
+      }).map(function(obj) {
+        return {
+          data: obj.data,
+          mode: obj.mode,
+          length: obj.length
+        };
+      });
+    }
+    function getSegmentBitsLength(length, mode) {
+      switch (mode) {
+        case Mode.NUMERIC:
+          return NumericData.getBitsLength(length);
+        case Mode.ALPHANUMERIC:
+          return AlphanumericData.getBitsLength(length);
+        case Mode.KANJI:
+          return KanjiData.getBitsLength(length);
+        case Mode.BYTE:
+          return ByteData.getBitsLength(length);
+      }
+    }
+    function mergeSegments(segs) {
+      return segs.reduce(function(acc, curr) {
+        const prevSeg = acc.length - 1 >= 0 ? acc[acc.length - 1] : null;
+        if (prevSeg && prevSeg.mode === curr.mode) {
+          acc[acc.length - 1].data += curr.data;
+          return acc;
+        }
+        acc.push(curr);
+        return acc;
+      }, []);
+    }
+    function buildNodes(segs) {
+      const nodes = [];
+      for (let i = 0; i < segs.length; i++) {
+        const seg = segs[i];
+        switch (seg.mode) {
+          case Mode.NUMERIC:
+            nodes.push([
+              seg,
+              { data: seg.data, mode: Mode.ALPHANUMERIC, length: seg.length },
+              { data: seg.data, mode: Mode.BYTE, length: seg.length }
+            ]);
+            break;
+          case Mode.ALPHANUMERIC:
+            nodes.push([
+              seg,
+              { data: seg.data, mode: Mode.BYTE, length: seg.length }
+            ]);
+            break;
+          case Mode.KANJI:
+            nodes.push([
+              seg,
+              { data: seg.data, mode: Mode.BYTE, length: getStringByteLength(seg.data) }
+            ]);
+            break;
+          case Mode.BYTE:
+            nodes.push([
+              { data: seg.data, mode: Mode.BYTE, length: getStringByteLength(seg.data) }
+            ]);
+        }
+      }
+      return nodes;
+    }
+    function buildGraph(nodes, version3) {
+      const table = {};
+      const graph = { start: {} };
+      let prevNodeIds = ["start"];
+      for (let i = 0; i < nodes.length; i++) {
+        const nodeGroup = nodes[i];
+        const currentNodeIds = [];
+        for (let j = 0; j < nodeGroup.length; j++) {
+          const node2 = nodeGroup[j];
+          const key = "" + i + j;
+          currentNodeIds.push(key);
+          table[key] = { node: node2, lastCount: 0 };
+          graph[key] = {};
+          for (let n = 0; n < prevNodeIds.length; n++) {
+            const prevNodeId = prevNodeIds[n];
+            if (table[prevNodeId] && table[prevNodeId].node.mode === node2.mode) {
+              graph[prevNodeId][key] = getSegmentBitsLength(table[prevNodeId].lastCount + node2.length, node2.mode) - getSegmentBitsLength(table[prevNodeId].lastCount, node2.mode);
+              table[prevNodeId].lastCount += node2.length;
+            } else {
+              if (table[prevNodeId]) table[prevNodeId].lastCount = node2.length;
+              graph[prevNodeId][key] = getSegmentBitsLength(node2.length, node2.mode) + 4 + Mode.getCharCountIndicator(node2.mode, version3);
+            }
+          }
+        }
+        prevNodeIds = currentNodeIds;
+      }
+      for (let n = 0; n < prevNodeIds.length; n++) {
+        graph[prevNodeIds[n]].end = 0;
+      }
+      return { map: graph, table };
+    }
+    function buildSingleSegment(data2, modesHint) {
+      let mode;
+      const bestMode = Mode.getBestModeForData(data2);
+      mode = Mode.from(modesHint, bestMode);
+      if (mode !== Mode.BYTE && mode.bit < bestMode.bit) {
+        throw new Error('"' + data2 + '" cannot be encoded with mode ' + Mode.toString(mode) + ".\n Suggested mode is: " + Mode.toString(bestMode));
+      }
+      if (mode === Mode.KANJI && !Utils.isKanjiModeEnabled()) {
+        mode = Mode.BYTE;
+      }
+      switch (mode) {
+        case Mode.NUMERIC:
+          return new NumericData(data2);
+        case Mode.ALPHANUMERIC:
+          return new AlphanumericData(data2);
+        case Mode.KANJI:
+          return new KanjiData(data2);
+        case Mode.BYTE:
+          return new ByteData(data2);
+      }
+    }
+    exports.fromArray = function fromArray(array2) {
+      return array2.reduce(function(acc, seg) {
+        if (typeof seg === "string") {
+          acc.push(buildSingleSegment(seg, null));
+        } else if (seg.data) {
+          acc.push(buildSingleSegment(seg.data, seg.mode));
+        }
+        return acc;
+      }, []);
+    };
+    exports.fromString = function fromString(data2, version3) {
+      const segs = getSegmentsFromString(data2, Utils.isKanjiModeEnabled());
+      const nodes = buildNodes(segs);
+      const graph = buildGraph(nodes, version3);
+      const path6 = dijkstra.find_path(graph.map, "start", "end");
+      const optimizedSegs = [];
+      for (let i = 1; i < path6.length - 1; i++) {
+        optimizedSegs.push(graph.table[path6[i]].node);
+      }
+      return exports.fromArray(mergeSegments(optimizedSegs));
+    };
+    exports.rawSplit = function rawSplit(data2) {
+      return exports.fromArray(
+        getSegmentsFromString(data2, Utils.isKanjiModeEnabled())
+      );
+    };
+  }
+});
+
+// node_modules/qrcode/lib/core/qrcode.js
+var require_qrcode = __commonJS({
+  "node_modules/qrcode/lib/core/qrcode.js"(exports) {
+    var Utils = require_utils4();
+    var ECLevel = require_error_correction_level();
+    var BitBuffer = require_bit_buffer();
+    var BitMatrix = require_bit_matrix();
+    var AlignmentPattern = require_alignment_pattern();
+    var FinderPattern = require_finder_pattern();
+    var MaskPattern = require_mask_pattern();
+    var ECCode = require_error_correction_code();
+    var ReedSolomonEncoder = require_reed_solomon_encoder();
+    var Version = require_version();
+    var FormatInfo = require_format_info();
+    var Mode = require_mode();
+    var Segments = require_segments();
+    function setupFinderPattern(matrix, version3) {
+      const size = matrix.size;
+      const pos = FinderPattern.getPositions(version3);
+      for (let i = 0; i < pos.length; i++) {
+        const row = pos[i][0];
+        const col = pos[i][1];
+        for (let r = -1; r <= 7; r++) {
+          if (row + r <= -1 || size <= row + r) continue;
+          for (let c = -1; c <= 7; c++) {
+            if (col + c <= -1 || size <= col + c) continue;
+            if (r >= 0 && r <= 6 && (c === 0 || c === 6) || c >= 0 && c <= 6 && (r === 0 || r === 6) || r >= 2 && r <= 4 && c >= 2 && c <= 4) {
+              matrix.set(row + r, col + c, true, true);
+            } else {
+              matrix.set(row + r, col + c, false, true);
+            }
+          }
+        }
+      }
+    }
+    function setupTimingPattern(matrix) {
+      const size = matrix.size;
+      for (let r = 8; r < size - 8; r++) {
+        const value = r % 2 === 0;
+        matrix.set(r, 6, value, true);
+        matrix.set(6, r, value, true);
+      }
+    }
+    function setupAlignmentPattern(matrix, version3) {
+      const pos = AlignmentPattern.getPositions(version3);
+      for (let i = 0; i < pos.length; i++) {
+        const row = pos[i][0];
+        const col = pos[i][1];
+        for (let r = -2; r <= 2; r++) {
+          for (let c = -2; c <= 2; c++) {
+            if (r === -2 || r === 2 || c === -2 || c === 2 || r === 0 && c === 0) {
+              matrix.set(row + r, col + c, true, true);
+            } else {
+              matrix.set(row + r, col + c, false, true);
+            }
+          }
+        }
+      }
+    }
+    function setupVersionInfo(matrix, version3) {
+      const size = matrix.size;
+      const bits = Version.getEncodedBits(version3);
+      let row, col, mod;
+      for (let i = 0; i < 18; i++) {
+        row = Math.floor(i / 3);
+        col = i % 3 + size - 8 - 3;
+        mod = (bits >> i & 1) === 1;
+        matrix.set(row, col, mod, true);
+        matrix.set(col, row, mod, true);
+      }
+    }
+    function setupFormatInfo(matrix, errorCorrectionLevel, maskPattern) {
+      const size = matrix.size;
+      const bits = FormatInfo.getEncodedBits(errorCorrectionLevel, maskPattern);
+      let i, mod;
+      for (i = 0; i < 15; i++) {
+        mod = (bits >> i & 1) === 1;
+        if (i < 6) {
+          matrix.set(i, 8, mod, true);
+        } else if (i < 8) {
+          matrix.set(i + 1, 8, mod, true);
+        } else {
+          matrix.set(size - 15 + i, 8, mod, true);
+        }
+        if (i < 8) {
+          matrix.set(8, size - i - 1, mod, true);
+        } else if (i < 9) {
+          matrix.set(8, 15 - i - 1 + 1, mod, true);
+        } else {
+          matrix.set(8, 15 - i - 1, mod, true);
+        }
+      }
+      matrix.set(size - 8, 8, 1, true);
+    }
+    function setupData(matrix, data2) {
+      const size = matrix.size;
+      let inc = -1;
+      let row = size - 1;
+      let bitIndex = 7;
+      let byteIndex = 0;
+      for (let col = size - 1; col > 0; col -= 2) {
+        if (col === 6) col--;
+        while (true) {
+          for (let c = 0; c < 2; c++) {
+            if (!matrix.isReserved(row, col - c)) {
+              let dark = false;
+              if (byteIndex < data2.length) {
+                dark = (data2[byteIndex] >>> bitIndex & 1) === 1;
+              }
+              matrix.set(row, col - c, dark);
+              bitIndex--;
+              if (bitIndex === -1) {
+                byteIndex++;
+                bitIndex = 7;
+              }
+            }
+          }
+          row += inc;
+          if (row < 0 || size <= row) {
+            row -= inc;
+            inc = -inc;
+            break;
+          }
+        }
+      }
+    }
+    function createData(version3, errorCorrectionLevel, segments) {
+      const buffer = new BitBuffer();
+      segments.forEach(function(data2) {
+        buffer.put(data2.mode.bit, 4);
+        buffer.put(data2.getLength(), Mode.getCharCountIndicator(data2.mode, version3));
+        data2.write(buffer);
+      });
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
+      const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
+      if (buffer.getLengthInBits() + 4 <= dataTotalCodewordsBits) {
+        buffer.put(0, 4);
+      }
+      while (buffer.getLengthInBits() % 8 !== 0) {
+        buffer.putBit(0);
+      }
+      const remainingByte = (dataTotalCodewordsBits - buffer.getLengthInBits()) / 8;
+      for (let i = 0; i < remainingByte; i++) {
+        buffer.put(i % 2 ? 17 : 236, 8);
+      }
+      return createCodewords(buffer, version3, errorCorrectionLevel);
+    }
+    function createCodewords(bitBuffer, version3, errorCorrectionLevel) {
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
+      const dataTotalCodewords = totalCodewords - ecTotalCodewords;
+      const ecTotalBlocks = ECCode.getBlocksCount(version3, errorCorrectionLevel);
+      const blocksInGroup2 = totalCodewords % ecTotalBlocks;
+      const blocksInGroup1 = ecTotalBlocks - blocksInGroup2;
+      const totalCodewordsInGroup1 = Math.floor(totalCodewords / ecTotalBlocks);
+      const dataCodewordsInGroup1 = Math.floor(dataTotalCodewords / ecTotalBlocks);
+      const dataCodewordsInGroup2 = dataCodewordsInGroup1 + 1;
+      const ecCount = totalCodewordsInGroup1 - dataCodewordsInGroup1;
+      const rs = new ReedSolomonEncoder(ecCount);
+      let offset = 0;
+      const dcData = new Array(ecTotalBlocks);
+      const ecData = new Array(ecTotalBlocks);
+      let maxDataSize = 0;
+      const buffer = new Uint8Array(bitBuffer.buffer);
+      for (let b = 0; b < ecTotalBlocks; b++) {
+        const dataSize = b < blocksInGroup1 ? dataCodewordsInGroup1 : dataCodewordsInGroup2;
+        dcData[b] = buffer.slice(offset, offset + dataSize);
+        ecData[b] = rs.encode(dcData[b]);
+        offset += dataSize;
+        maxDataSize = Math.max(maxDataSize, dataSize);
+      }
+      const data2 = new Uint8Array(totalCodewords);
+      let index = 0;
+      let i, r;
+      for (i = 0; i < maxDataSize; i++) {
+        for (r = 0; r < ecTotalBlocks; r++) {
+          if (i < dcData[r].length) {
+            data2[index++] = dcData[r][i];
+          }
+        }
+      }
+      for (i = 0; i < ecCount; i++) {
+        for (r = 0; r < ecTotalBlocks; r++) {
+          data2[index++] = ecData[r][i];
+        }
+      }
+      return data2;
+    }
+    function createSymbol(data2, version3, errorCorrectionLevel, maskPattern) {
+      let segments;
+      if (Array.isArray(data2)) {
+        segments = Segments.fromArray(data2);
+      } else if (typeof data2 === "string") {
+        let estimatedVersion = version3;
+        if (!estimatedVersion) {
+          const rawSegments = Segments.rawSplit(data2);
+          estimatedVersion = Version.getBestVersionForData(rawSegments, errorCorrectionLevel);
+        }
+        segments = Segments.fromString(data2, estimatedVersion || 40);
+      } else {
+        throw new Error("Invalid data");
+      }
+      const bestVersion = Version.getBestVersionForData(segments, errorCorrectionLevel);
+      if (!bestVersion) {
+        throw new Error("The amount of data is too big to be stored in a QR Code");
+      }
+      if (!version3) {
+        version3 = bestVersion;
+      } else if (version3 < bestVersion) {
+        throw new Error(
+          "\nThe chosen QR Code version cannot contain this amount of data.\nMinimum version required to store current data is: " + bestVersion + ".\n"
+        );
+      }
+      const dataBits = createData(version3, errorCorrectionLevel, segments);
+      const moduleCount = Utils.getSymbolSize(version3);
+      const modules = new BitMatrix(moduleCount);
+      setupFinderPattern(modules, version3);
+      setupTimingPattern(modules);
+      setupAlignmentPattern(modules, version3);
+      setupFormatInfo(modules, errorCorrectionLevel, 0);
+      if (version3 >= 7) {
+        setupVersionInfo(modules, version3);
+      }
+      setupData(modules, dataBits);
+      if (isNaN(maskPattern)) {
+        maskPattern = MaskPattern.getBestMask(
+          modules,
+          setupFormatInfo.bind(null, modules, errorCorrectionLevel)
+        );
+      }
+      MaskPattern.applyMask(maskPattern, modules);
+      setupFormatInfo(modules, errorCorrectionLevel, maskPattern);
+      return {
+        modules,
+        version: version3,
+        errorCorrectionLevel,
+        maskPattern,
+        segments
+      };
+    }
+    exports.create = function create2(data2, options) {
+      if (typeof data2 === "undefined" || data2 === "") {
+        throw new Error("No input text");
+      }
+      let errorCorrectionLevel = ECLevel.M;
+      let version3;
+      let mask;
+      if (typeof options !== "undefined") {
+        errorCorrectionLevel = ECLevel.from(options.errorCorrectionLevel, ECLevel.M);
+        version3 = Version.from(options.version);
+        mask = MaskPattern.from(options.maskPattern);
+        if (options.toSJISFunc) {
+          Utils.setToSJISFunction(options.toSJISFunc);
+        }
+      }
+      return createSymbol(data2, version3, errorCorrectionLevel, mask);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/chunkstream.js
+var require_chunkstream = __commonJS({
+  "node_modules/pngjs/lib/chunkstream.js"(exports, module) {
+    "use strict";
+    var util4 = __require("util");
+    var Stream = __require("stream");
+    var ChunkStream = module.exports = function() {
+      Stream.call(this);
+      this._buffers = [];
+      this._buffered = 0;
+      this._reads = [];
+      this._paused = false;
+      this._encoding = "utf8";
+      this.writable = true;
+    };
+    util4.inherits(ChunkStream, Stream);
+    ChunkStream.prototype.read = function(length, callback) {
+      this._reads.push({
+        length: Math.abs(length),
+        // if length < 0 then at most this length
+        allowLess: length < 0,
+        func: callback
+      });
+      process.nextTick(
+        function() {
+          this._process();
+          if (this._paused && this._reads && this._reads.length > 0) {
+            this._paused = false;
+            this.emit("drain");
+          }
+        }.bind(this)
+      );
+    };
+    ChunkStream.prototype.write = function(data2, encoding) {
+      if (!this.writable) {
+        this.emit("error", new Error("Stream not writable"));
+        return false;
+      }
+      let dataBuffer;
+      if (Buffer.isBuffer(data2)) {
+        dataBuffer = data2;
+      } else {
+        dataBuffer = Buffer.from(data2, encoding || this._encoding);
+      }
+      this._buffers.push(dataBuffer);
+      this._buffered += dataBuffer.length;
+      this._process();
+      if (this._reads && this._reads.length === 0) {
+        this._paused = true;
+      }
+      return this.writable && !this._paused;
+    };
+    ChunkStream.prototype.end = function(data2, encoding) {
+      if (data2) {
+        this.write(data2, encoding);
+      }
+      this.writable = false;
+      if (!this._buffers) {
+        return;
+      }
+      if (this._buffers.length === 0) {
+        this._end();
+      } else {
+        this._buffers.push(null);
+        this._process();
+      }
+    };
+    ChunkStream.prototype.destroySoon = ChunkStream.prototype.end;
+    ChunkStream.prototype._end = function() {
+      if (this._reads.length > 0) {
+        this.emit("error", new Error("Unexpected end of input"));
+      }
+      this.destroy();
+    };
+    ChunkStream.prototype.destroy = function() {
+      if (!this._buffers) {
+        return;
+      }
+      this.writable = false;
+      this._reads = null;
+      this._buffers = null;
+      this.emit("close");
+    };
+    ChunkStream.prototype._processReadAllowingLess = function(read) {
+      this._reads.shift();
+      let smallerBuf = this._buffers[0];
+      if (smallerBuf.length > read.length) {
+        this._buffered -= read.length;
+        this._buffers[0] = smallerBuf.slice(read.length);
+        read.func.call(this, smallerBuf.slice(0, read.length));
+      } else {
+        this._buffered -= smallerBuf.length;
+        this._buffers.shift();
+        read.func.call(this, smallerBuf);
+      }
+    };
+    ChunkStream.prototype._processRead = function(read) {
+      this._reads.shift();
+      let pos = 0;
+      let count = 0;
+      let data2 = Buffer.alloc(read.length);
+      while (pos < read.length) {
+        let buf = this._buffers[count++];
+        let len = Math.min(buf.length, read.length - pos);
+        buf.copy(data2, pos, 0, len);
+        pos += len;
+        if (len !== buf.length) {
+          this._buffers[--count] = buf.slice(len);
+        }
+      }
+      if (count > 0) {
+        this._buffers.splice(0, count);
+      }
+      this._buffered -= read.length;
+      read.func.call(this, data2);
+    };
+    ChunkStream.prototype._process = function() {
+      try {
+        while (this._buffered > 0 && this._reads && this._reads.length > 0) {
+          let read = this._reads[0];
+          if (read.allowLess) {
+            this._processReadAllowingLess(read);
+          } else if (this._buffered >= read.length) {
+            this._processRead(read);
+          } else {
+            break;
+          }
+        }
+        if (this._buffers && !this.writable) {
+          this._end();
+        }
+      } catch (ex) {
+        this.emit("error", ex);
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/interlace.js
+var require_interlace = __commonJS({
+  "node_modules/pngjs/lib/interlace.js"(exports) {
+    "use strict";
+    var imagePasses = [
+      {
+        // pass 1 - 1px
+        x: [0],
+        y: [0]
+      },
+      {
+        // pass 2 - 1px
+        x: [4],
+        y: [0]
+      },
+      {
+        // pass 3 - 2px
+        x: [0, 4],
+        y: [4]
+      },
+      {
+        // pass 4 - 4px
+        x: [2, 6],
+        y: [0, 4]
+      },
+      {
+        // pass 5 - 8px
+        x: [0, 2, 4, 6],
+        y: [2, 6]
+      },
+      {
+        // pass 6 - 16px
+        x: [1, 3, 5, 7],
+        y: [0, 2, 4, 6]
+      },
+      {
+        // pass 7 - 32px
+        x: [0, 1, 2, 3, 4, 5, 6, 7],
+        y: [1, 3, 5, 7]
+      }
+    ];
+    exports.getImagePasses = function(width, height) {
+      let images = [];
+      let xLeftOver = width % 8;
+      let yLeftOver = height % 8;
+      let xRepeats = (width - xLeftOver) / 8;
+      let yRepeats = (height - yLeftOver) / 8;
+      for (let i = 0; i < imagePasses.length; i++) {
+        let pass = imagePasses[i];
+        let passWidth = xRepeats * pass.x.length;
+        let passHeight = yRepeats * pass.y.length;
+        for (let j = 0; j < pass.x.length; j++) {
+          if (pass.x[j] < xLeftOver) {
+            passWidth++;
+          } else {
+            break;
+          }
+        }
+        for (let j = 0; j < pass.y.length; j++) {
+          if (pass.y[j] < yLeftOver) {
+            passHeight++;
+          } else {
+            break;
+          }
+        }
+        if (passWidth > 0 && passHeight > 0) {
+          images.push({ width: passWidth, height: passHeight, index: i });
+        }
+      }
+      return images;
+    };
+    exports.getInterlaceIterator = function(width) {
+      return function(x, y, pass) {
+        let outerXLeftOver = x % imagePasses[pass].x.length;
+        let outerX = (x - outerXLeftOver) / imagePasses[pass].x.length * 8 + imagePasses[pass].x[outerXLeftOver];
+        let outerYLeftOver = y % imagePasses[pass].y.length;
+        let outerY = (y - outerYLeftOver) / imagePasses[pass].y.length * 8 + imagePasses[pass].y[outerYLeftOver];
+        return outerX * 4 + outerY * width * 4;
+      };
+    };
+  }
+});
+
+// node_modules/pngjs/lib/paeth-predictor.js
+var require_paeth_predictor = __commonJS({
+  "node_modules/pngjs/lib/paeth-predictor.js"(exports, module) {
+    "use strict";
+    module.exports = function paethPredictor(left, above, upLeft) {
+      let paeth = left + above - upLeft;
+      let pLeft = Math.abs(paeth - left);
+      let pAbove = Math.abs(paeth - above);
+      let pUpLeft = Math.abs(paeth - upLeft);
+      if (pLeft <= pAbove && pLeft <= pUpLeft) {
+        return left;
+      }
+      if (pAbove <= pUpLeft) {
+        return above;
+      }
+      return upLeft;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse.js
+var require_filter_parse = __commonJS({
+  "node_modules/pngjs/lib/filter-parse.js"(exports, module) {
+    "use strict";
+    var interlaceUtils = require_interlace();
+    var paethPredictor = require_paeth_predictor();
+    function getByteWidth(width, bpp, depth) {
+      let byteWidth = width * bpp;
+      if (depth !== 8) {
+        byteWidth = Math.ceil(byteWidth / (8 / depth));
+      }
+      return byteWidth;
+    }
+    var Filter = module.exports = function(bitmapInfo, dependencies) {
+      let width = bitmapInfo.width;
+      let height = bitmapInfo.height;
+      let interlace = bitmapInfo.interlace;
+      let bpp = bitmapInfo.bpp;
+      let depth = bitmapInfo.depth;
+      this.read = dependencies.read;
+      this.write = dependencies.write;
+      this.complete = dependencies.complete;
+      this._imageIndex = 0;
+      this._images = [];
+      if (interlace) {
+        let passes = interlaceUtils.getImagePasses(width, height);
+        for (let i = 0; i < passes.length; i++) {
+          this._images.push({
+            byteWidth: getByteWidth(passes[i].width, bpp, depth),
+            height: passes[i].height,
+            lineIndex: 0
+          });
+        }
+      } else {
+        this._images.push({
+          byteWidth: getByteWidth(width, bpp, depth),
+          height,
+          lineIndex: 0
+        });
+      }
+      if (depth === 8) {
+        this._xComparison = bpp;
+      } else if (depth === 16) {
+        this._xComparison = bpp * 2;
+      } else {
+        this._xComparison = 1;
+      }
+    };
+    Filter.prototype.start = function() {
+      this.read(
+        this._images[this._imageIndex].byteWidth + 1,
+        this._reverseFilterLine.bind(this)
+      );
+    };
+    Filter.prototype._unFilterType1 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f1Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        unfilteredLine[x] = rawByte + f1Left;
+      }
+    };
+    Filter.prototype._unFilterType2 = function(rawData, unfilteredLine, byteWidth) {
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f2Up = lastLine ? lastLine[x] : 0;
+        unfilteredLine[x] = rawByte + f2Up;
+      }
+    };
+    Filter.prototype._unFilterType3 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f3Up = lastLine ? lastLine[x] : 0;
+        let f3Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        let f3Add = Math.floor((f3Left + f3Up) / 2);
+        unfilteredLine[x] = rawByte + f3Add;
+      }
+    };
+    Filter.prototype._unFilterType4 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f4Up = lastLine ? lastLine[x] : 0;
+        let f4Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        let f4UpLeft = x > xBiggerThan && lastLine ? lastLine[x - xComparison] : 0;
+        let f4Add = paethPredictor(f4Left, f4Up, f4UpLeft);
+        unfilteredLine[x] = rawByte + f4Add;
+      }
+    };
+    Filter.prototype._reverseFilterLine = function(rawData) {
+      let filter2 = rawData[0];
+      let unfilteredLine;
+      let currentImage = this._images[this._imageIndex];
+      let byteWidth = currentImage.byteWidth;
+      if (filter2 === 0) {
+        unfilteredLine = rawData.slice(1, byteWidth + 1);
+      } else {
+        unfilteredLine = Buffer.alloc(byteWidth);
+        switch (filter2) {
+          case 1:
+            this._unFilterType1(rawData, unfilteredLine, byteWidth);
+            break;
+          case 2:
+            this._unFilterType2(rawData, unfilteredLine, byteWidth);
+            break;
+          case 3:
+            this._unFilterType3(rawData, unfilteredLine, byteWidth);
+            break;
+          case 4:
+            this._unFilterType4(rawData, unfilteredLine, byteWidth);
+            break;
+          default:
+            throw new Error("Unrecognised filter type - " + filter2);
+        }
+      }
+      this.write(unfilteredLine);
+      currentImage.lineIndex++;
+      if (currentImage.lineIndex >= currentImage.height) {
+        this._lastLine = null;
+        this._imageIndex++;
+        currentImage = this._images[this._imageIndex];
+      } else {
+        this._lastLine = unfilteredLine;
+      }
+      if (currentImage) {
+        this.read(currentImage.byteWidth + 1, this._reverseFilterLine.bind(this));
+      } else {
+        this._lastLine = null;
+        this.complete();
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse-async.js
+var require_filter_parse_async = __commonJS({
+  "node_modules/pngjs/lib/filter-parse-async.js"(exports, module) {
+    "use strict";
+    var util4 = __require("util");
+    var ChunkStream = require_chunkstream();
+    var Filter = require_filter_parse();
+    var FilterAsync = module.exports = function(bitmapInfo) {
+      ChunkStream.call(this);
+      let buffers = [];
+      let that = this;
+      this._filter = new Filter(bitmapInfo, {
+        read: this.read.bind(this),
+        write: function(buffer) {
+          buffers.push(buffer);
+        },
+        complete: function() {
+          that.emit("complete", Buffer.concat(buffers));
+        }
+      });
+      this._filter.start();
+    };
+    util4.inherits(FilterAsync, ChunkStream);
+  }
+});
+
+// node_modules/pngjs/lib/constants.js
+var require_constants = __commonJS({
+  "node_modules/pngjs/lib/constants.js"(exports, module) {
+    "use strict";
+    module.exports = {
+      PNG_SIGNATURE: [137, 80, 78, 71, 13, 10, 26, 10],
+      TYPE_IHDR: 1229472850,
+      TYPE_IEND: 1229278788,
+      TYPE_IDAT: 1229209940,
+      TYPE_PLTE: 1347179589,
+      TYPE_tRNS: 1951551059,
+      // eslint-disable-line camelcase
+      TYPE_gAMA: 1732332865,
+      // eslint-disable-line camelcase
+      // color-type bits
+      COLORTYPE_GRAYSCALE: 0,
+      COLORTYPE_PALETTE: 1,
+      COLORTYPE_COLOR: 2,
+      COLORTYPE_ALPHA: 4,
+      // e.g. grayscale and alpha
+      // color-type combinations
+      COLORTYPE_PALETTE_COLOR: 3,
+      COLORTYPE_COLOR_ALPHA: 6,
+      COLORTYPE_TO_BPP_MAP: {
+        0: 1,
+        2: 3,
+        3: 1,
+        4: 2,
+        6: 4
+      },
+      GAMMA_DIVISION: 1e5
+    };
+  }
+});
+
+// node_modules/pngjs/lib/crc.js
+var require_crc = __commonJS({
+  "node_modules/pngjs/lib/crc.js"(exports, module) {
+    "use strict";
+    var crcTable = [];
+    (function() {
+      for (let i = 0; i < 256; i++) {
+        let currentCrc = i;
+        for (let j = 0; j < 8; j++) {
+          if (currentCrc & 1) {
+            currentCrc = 3988292384 ^ currentCrc >>> 1;
+          } else {
+            currentCrc = currentCrc >>> 1;
+          }
+        }
+        crcTable[i] = currentCrc;
+      }
+    })();
+    var CrcCalculator = module.exports = function() {
+      this._crc = -1;
+    };
+    CrcCalculator.prototype.write = function(data2) {
+      for (let i = 0; i < data2.length; i++) {
+        this._crc = crcTable[(this._crc ^ data2[i]) & 255] ^ this._crc >>> 8;
+      }
+      return true;
+    };
+    CrcCalculator.prototype.crc32 = function() {
+      return this._crc ^ -1;
+    };
+    CrcCalculator.crc32 = function(buf) {
+      let crc = -1;
+      for (let i = 0; i < buf.length; i++) {
+        crc = crcTable[(crc ^ buf[i]) & 255] ^ crc >>> 8;
+      }
+      return crc ^ -1;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser.js
+var require_parser = __commonJS({
+  "node_modules/pngjs/lib/parser.js"(exports, module) {
+    "use strict";
+    var constants2 = require_constants();
+    var CrcCalculator = require_crc();
+    var Parser = module.exports = function(options, dependencies) {
+      this._options = options;
+      options.checkCRC = options.checkCRC !== false;
+      this._hasIHDR = false;
+      this._hasIEND = false;
+      this._emittedHeadersFinished = false;
+      this._palette = [];
+      this._colorType = 0;
+      this._chunks = {};
+      this._chunks[constants2.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants2.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants2.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants2.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants2.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants2.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this.read = dependencies.read;
+      this.error = dependencies.error;
+      this.metadata = dependencies.metadata;
+      this.gamma = dependencies.gamma;
+      this.transColor = dependencies.transColor;
+      this.palette = dependencies.palette;
+      this.parsed = dependencies.parsed;
+      this.inflateData = dependencies.inflateData;
+      this.finished = dependencies.finished;
+      this.simpleTransparency = dependencies.simpleTransparency;
+      this.headersFinished = dependencies.headersFinished || function() {
+      };
+    };
+    Parser.prototype.start = function() {
+      this.read(constants2.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+    };
+    Parser.prototype._parseSignature = function(data2) {
+      let signature = constants2.PNG_SIGNATURE;
+      for (let i = 0; i < signature.length; i++) {
+        if (data2[i] !== signature[i]) {
+          this.error(new Error("Invalid file signature"));
+          return;
+        }
+      }
+      this.read(8, this._parseChunkBegin.bind(this));
+    };
+    Parser.prototype._parseChunkBegin = function(data2) {
+      let length = data2.readUInt32BE(0);
+      let type2 = data2.readUInt32BE(4);
+      let name = "";
+      for (let i = 4; i < 8; i++) {
+        name += String.fromCharCode(data2[i]);
+      }
+      let ancillary = Boolean(data2[4] & 32);
+      if (!this._hasIHDR && type2 !== constants2.TYPE_IHDR) {
+        this.error(new Error("Expected IHDR on beggining"));
+        return;
+      }
+      this._crc = new CrcCalculator();
+      this._crc.write(Buffer.from(name));
+      if (this._chunks[type2]) {
+        return this._chunks[type2](length);
+      }
+      if (!ancillary) {
+        this.error(new Error("Unsupported critical chunk type " + name));
+        return;
+      }
+      this.read(length + 4, this._skipChunk.bind(this));
+    };
+    Parser.prototype._skipChunk = function() {
+      this.read(8, this._parseChunkBegin.bind(this));
+    };
+    Parser.prototype._handleChunkEnd = function() {
+      this.read(4, this._parseChunkEnd.bind(this));
+    };
+    Parser.prototype._parseChunkEnd = function(data2) {
+      let fileCrc = data2.readInt32BE(0);
+      let calcCrc = this._crc.crc32();
+      if (this._options.checkCRC && calcCrc !== fileCrc) {
+        this.error(new Error("Crc error - " + fileCrc + " - " + calcCrc));
+        return;
+      }
+      if (!this._hasIEND) {
+        this.read(8, this._parseChunkBegin.bind(this));
+      }
+    };
+    Parser.prototype._handleIHDR = function(length) {
+      this.read(length, this._parseIHDR.bind(this));
+    };
+    Parser.prototype._parseIHDR = function(data2) {
+      this._crc.write(data2);
+      let width = data2.readUInt32BE(0);
+      let height = data2.readUInt32BE(4);
+      let depth = data2[8];
+      let colorType = data2[9];
+      let compr = data2[10];
+      let filter2 = data2[11];
+      let interlace = data2[12];
+      if (depth !== 8 && depth !== 4 && depth !== 2 && depth !== 1 && depth !== 16) {
+        this.error(new Error("Unsupported bit depth " + depth));
+        return;
+      }
+      if (!(colorType in constants2.COLORTYPE_TO_BPP_MAP)) {
+        this.error(new Error("Unsupported color type"));
+        return;
+      }
+      if (compr !== 0) {
+        this.error(new Error("Unsupported compression method"));
+        return;
+      }
+      if (filter2 !== 0) {
+        this.error(new Error("Unsupported filter method"));
+        return;
+      }
+      if (interlace !== 0 && interlace !== 1) {
+        this.error(new Error("Unsupported interlace method"));
+        return;
+      }
+      this._colorType = colorType;
+      let bpp = constants2.COLORTYPE_TO_BPP_MAP[this._colorType];
+      this._hasIHDR = true;
+      this.metadata({
+        width,
+        height,
+        depth,
+        interlace: Boolean(interlace),
+        palette: Boolean(colorType & constants2.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants2.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants2.COLORTYPE_ALPHA),
+        bpp,
+        colorType
+      });
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handlePLTE = function(length) {
+      this.read(length, this._parsePLTE.bind(this));
+    };
+    Parser.prototype._parsePLTE = function(data2) {
+      this._crc.write(data2);
+      let entries = Math.floor(data2.length / 3);
+      for (let i = 0; i < entries; i++) {
+        this._palette.push([data2[i * 3], data2[i * 3 + 1], data2[i * 3 + 2], 255]);
+      }
+      this.palette(this._palette);
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleTRNS = function(length) {
+      this.simpleTransparency();
+      this.read(length, this._parseTRNS.bind(this));
+    };
+    Parser.prototype._parseTRNS = function(data2) {
+      this._crc.write(data2);
+      if (this._colorType === constants2.COLORTYPE_PALETTE_COLOR) {
+        if (this._palette.length === 0) {
+          this.error(new Error("Transparency chunk must be after palette"));
+          return;
+        }
+        if (data2.length > this._palette.length) {
+          this.error(new Error("More transparent colors than palette size"));
+          return;
+        }
+        for (let i = 0; i < data2.length; i++) {
+          this._palette[i][3] = data2[i];
+        }
+        this.palette(this._palette);
+      }
+      if (this._colorType === constants2.COLORTYPE_GRAYSCALE) {
+        this.transColor([data2.readUInt16BE(0)]);
+      }
+      if (this._colorType === constants2.COLORTYPE_COLOR) {
+        this.transColor([
+          data2.readUInt16BE(0),
+          data2.readUInt16BE(2),
+          data2.readUInt16BE(4)
+        ]);
+      }
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleGAMA = function(length) {
+      this.read(length, this._parseGAMA.bind(this));
+    };
+    Parser.prototype._parseGAMA = function(data2) {
+      this._crc.write(data2);
+      this.gamma(data2.readUInt32BE(0) / constants2.GAMMA_DIVISION);
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleIDAT = function(length) {
+      if (!this._emittedHeadersFinished) {
+        this._emittedHeadersFinished = true;
+        this.headersFinished();
+      }
+      this.read(-length, this._parseIDAT.bind(this, length));
+    };
+    Parser.prototype._parseIDAT = function(length, data2) {
+      this._crc.write(data2);
+      if (this._colorType === constants2.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+        throw new Error("Expected palette not found");
+      }
+      this.inflateData(data2);
+      let leftOverLength = length - data2.length;
+      if (leftOverLength > 0) {
+        this._handleIDAT(leftOverLength);
+      } else {
+        this._handleChunkEnd();
+      }
+    };
+    Parser.prototype._handleIEND = function(length) {
+      this.read(length, this._parseIEND.bind(this));
+    };
+    Parser.prototype._parseIEND = function(data2) {
+      this._crc.write(data2);
+      this._hasIEND = true;
+      this._handleChunkEnd();
+      if (this.finished) {
+        this.finished();
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/bitmapper.js
+var require_bitmapper = __commonJS({
+  "node_modules/pngjs/lib/bitmapper.js"(exports) {
+    "use strict";
+    var interlaceUtils = require_interlace();
+    var pixelBppMapper = [
+      // 0 - dummy entry
+      function() {
+      },
+      // 1 - L
+      // 0: 0, 1: 0, 2: 0, 3: 0xff
+      function(pxData, data2, pxPos, rawPos) {
+        if (rawPos === data2.length) {
+          throw new Error("Ran out of data");
+        }
+        let pixel = data2[rawPos];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = 255;
+      },
+      // 2 - LA
+      // 0: 0, 1: 0, 2: 0, 3: 1
+      function(pxData, data2, pxPos, rawPos) {
+        if (rawPos + 1 >= data2.length) {
+          throw new Error("Ran out of data");
+        }
+        let pixel = data2[rawPos];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = data2[rawPos + 1];
+      },
+      // 3 - RGB
+      // 0: 0, 1: 1, 2: 2, 3: 0xff
+      function(pxData, data2, pxPos, rawPos) {
+        if (rawPos + 2 >= data2.length) {
+          throw new Error("Ran out of data");
+        }
+        pxData[pxPos] = data2[rawPos];
+        pxData[pxPos + 1] = data2[rawPos + 1];
+        pxData[pxPos + 2] = data2[rawPos + 2];
+        pxData[pxPos + 3] = 255;
+      },
+      // 4 - RGBA
+      // 0: 0, 1: 1, 2: 2, 3: 3
+      function(pxData, data2, pxPos, rawPos) {
+        if (rawPos + 3 >= data2.length) {
+          throw new Error("Ran out of data");
+        }
+        pxData[pxPos] = data2[rawPos];
+        pxData[pxPos + 1] = data2[rawPos + 1];
+        pxData[pxPos + 2] = data2[rawPos + 2];
+        pxData[pxPos + 3] = data2[rawPos + 3];
+      }
+    ];
+    var pixelBppCustomMapper = [
+      // 0 - dummy entry
+      function() {
+      },
+      // 1 - L
+      // 0: 0, 1: 0, 2: 0, 3: 0xff
+      function(pxData, pixelData, pxPos, maxBit) {
+        let pixel = pixelData[0];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = maxBit;
+      },
+      // 2 - LA
+      // 0: 0, 1: 0, 2: 0, 3: 1
+      function(pxData, pixelData, pxPos) {
+        let pixel = pixelData[0];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = pixelData[1];
+      },
+      // 3 - RGB
+      // 0: 0, 1: 1, 2: 2, 3: 0xff
+      function(pxData, pixelData, pxPos, maxBit) {
+        pxData[pxPos] = pixelData[0];
+        pxData[pxPos + 1] = pixelData[1];
+        pxData[pxPos + 2] = pixelData[2];
+        pxData[pxPos + 3] = maxBit;
+      },
+      // 4 - RGBA
+      // 0: 0, 1: 1, 2: 2, 3: 3
+      function(pxData, pixelData, pxPos) {
+        pxData[pxPos] = pixelData[0];
+        pxData[pxPos + 1] = pixelData[1];
+        pxData[pxPos + 2] = pixelData[2];
+        pxData[pxPos + 3] = pixelData[3];
+      }
+    ];
+    function bitRetriever(data2, depth) {
+      let leftOver = [];
+      let i = 0;
+      function split() {
+        if (i === data2.length) {
+          throw new Error("Ran out of data");
+        }
+        let byte = data2[i];
+        i++;
+        let byte8, byte7, byte6, byte5, byte4, byte3, byte2, byte1;
+        switch (depth) {
+          default:
+            throw new Error("unrecognised depth");
+          case 16:
+            byte2 = data2[i];
+            i++;
+            leftOver.push((byte << 8) + byte2);
+            break;
+          case 4:
+            byte2 = byte & 15;
+            byte1 = byte >> 4;
+            leftOver.push(byte1, byte2);
+            break;
+          case 2:
+            byte4 = byte & 3;
+            byte3 = byte >> 2 & 3;
+            byte2 = byte >> 4 & 3;
+            byte1 = byte >> 6 & 3;
+            leftOver.push(byte1, byte2, byte3, byte4);
+            break;
+          case 1:
+            byte8 = byte & 1;
+            byte7 = byte >> 1 & 1;
+            byte6 = byte >> 2 & 1;
+            byte5 = byte >> 3 & 1;
+            byte4 = byte >> 4 & 1;
+            byte3 = byte >> 5 & 1;
+            byte2 = byte >> 6 & 1;
+            byte1 = byte >> 7 & 1;
+            leftOver.push(byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8);
+            break;
+        }
+      }
+      return {
+        get: function(count) {
+          while (leftOver.length < count) {
+            split();
+          }
+          let returner = leftOver.slice(0, count);
+          leftOver = leftOver.slice(count);
+          return returner;
+        },
+        resetAfterLine: function() {
+          leftOver.length = 0;
+        },
+        end: function() {
+          if (i !== data2.length) {
+            throw new Error("extra data found");
+          }
+        }
+      };
+    }
+    function mapImage8Bit(image, pxData, getPxPos, bpp, data2, rawPos) {
+      let imageWidth = image.width;
+      let imageHeight = image.height;
+      let imagePass = image.index;
+      for (let y = 0; y < imageHeight; y++) {
+        for (let x = 0; x < imageWidth; x++) {
+          let pxPos = getPxPos(x, y, imagePass);
+          pixelBppMapper[bpp](pxData, data2, pxPos, rawPos);
+          rawPos += bpp;
+        }
+      }
+      return rawPos;
+    }
+    function mapImageCustomBit(image, pxData, getPxPos, bpp, bits, maxBit) {
+      let imageWidth = image.width;
+      let imageHeight = image.height;
+      let imagePass = image.index;
+      for (let y = 0; y < imageHeight; y++) {
+        for (let x = 0; x < imageWidth; x++) {
+          let pixelData = bits.get(bpp);
+          let pxPos = getPxPos(x, y, imagePass);
+          pixelBppCustomMapper[bpp](pxData, pixelData, pxPos, maxBit);
+        }
+        bits.resetAfterLine();
+      }
+    }
+    exports.dataToBitMap = function(data2, bitmapInfo) {
+      let width = bitmapInfo.width;
+      let height = bitmapInfo.height;
+      let depth = bitmapInfo.depth;
+      let bpp = bitmapInfo.bpp;
+      let interlace = bitmapInfo.interlace;
+      let bits;
+      if (depth !== 8) {
+        bits = bitRetriever(data2, depth);
+      }
+      let pxData;
+      if (depth <= 8) {
+        pxData = Buffer.alloc(width * height * 4);
+      } else {
+        pxData = new Uint16Array(width * height * 4);
+      }
+      let maxBit = Math.pow(2, depth) - 1;
+      let rawPos = 0;
+      let images;
+      let getPxPos;
+      if (interlace) {
+        images = interlaceUtils.getImagePasses(width, height);
+        getPxPos = interlaceUtils.getInterlaceIterator(width, height);
+      } else {
+        let nonInterlacedPxPos = 0;
+        getPxPos = function() {
+          let returner = nonInterlacedPxPos;
+          nonInterlacedPxPos += 4;
+          return returner;
+        };
+        images = [{ width, height }];
+      }
+      for (let imageIndex = 0; imageIndex < images.length; imageIndex++) {
+        if (depth === 8) {
+          rawPos = mapImage8Bit(
+            images[imageIndex],
+            pxData,
+            getPxPos,
+            bpp,
+            data2,
+            rawPos
+          );
+        } else {
+          mapImageCustomBit(
+            images[imageIndex],
+            pxData,
+            getPxPos,
+            bpp,
+            bits,
+            maxBit
+          );
+        }
+      }
+      if (depth === 8) {
+        if (rawPos !== data2.length) {
+          throw new Error("extra data found");
+        }
+      } else {
+        bits.end();
+      }
+      return pxData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/format-normaliser.js
+var require_format_normaliser = __commonJS({
+  "node_modules/pngjs/lib/format-normaliser.js"(exports, module) {
+    "use strict";
+    function dePalette(indata, outdata, width, height, palette) {
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let color = palette[indata[pxPos]];
+          if (!color) {
+            throw new Error("index " + indata[pxPos] + " not in palette");
+          }
+          for (let i = 0; i < 4; i++) {
+            outdata[pxPos + i] = color[i];
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    function replaceTransparentColor(indata, outdata, width, height, transColor) {
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let makeTrans = false;
+          if (transColor.length === 1) {
+            if (transColor[0] === indata[pxPos]) {
+              makeTrans = true;
+            }
+          } else if (transColor[0] === indata[pxPos] && transColor[1] === indata[pxPos + 1] && transColor[2] === indata[pxPos + 2]) {
+            makeTrans = true;
+          }
+          if (makeTrans) {
+            for (let i = 0; i < 4; i++) {
+              outdata[pxPos + i] = 0;
+            }
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    function scaleDepth(indata, outdata, width, height, depth) {
+      let maxOutSample = 255;
+      let maxInSample = Math.pow(2, depth) - 1;
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          for (let i = 0; i < 4; i++) {
+            outdata[pxPos + i] = Math.floor(
+              indata[pxPos + i] * maxOutSample / maxInSample + 0.5
+            );
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    module.exports = function(indata, imageData) {
+      let depth = imageData.depth;
+      let width = imageData.width;
+      let height = imageData.height;
+      let colorType = imageData.colorType;
+      let transColor = imageData.transColor;
+      let palette = imageData.palette;
+      let outdata = indata;
+      if (colorType === 3) {
+        dePalette(indata, outdata, width, height, palette);
+      } else {
+        if (transColor) {
+          replaceTransparentColor(indata, outdata, width, height, transColor);
+        }
+        if (depth !== 8) {
+          if (depth === 16) {
+            outdata = Buffer.alloc(width * height * 4);
+          }
+          scaleDepth(indata, outdata, width, height, depth);
+        }
+      }
+      return outdata;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser-async.js
+var require_parser_async = __commonJS({
+  "node_modules/pngjs/lib/parser-async.js"(exports, module) {
+    "use strict";
+    var util4 = __require("util");
+    var zlib2 = __require("zlib");
+    var ChunkStream = require_chunkstream();
+    var FilterAsync = require_filter_parse_async();
+    var Parser = require_parser();
+    var bitmapper = require_bitmapper();
+    var formatNormaliser = require_format_normaliser();
+    var ParserAsync = module.exports = function(options) {
+      ChunkStream.call(this);
+      this._parser = new Parser(options, {
+        read: this.read.bind(this),
+        error: this._handleError.bind(this),
+        metadata: this._handleMetaData.bind(this),
+        gamma: this.emit.bind(this, "gamma"),
+        palette: this._handlePalette.bind(this),
+        transColor: this._handleTransColor.bind(this),
+        finished: this._finished.bind(this),
+        inflateData: this._inflateData.bind(this),
+        simpleTransparency: this._simpleTransparency.bind(this),
+        headersFinished: this._headersFinished.bind(this)
+      });
+      this._options = options;
+      this.writable = true;
+      this._parser.start();
+    };
+    util4.inherits(ParserAsync, ChunkStream);
+    ParserAsync.prototype._handleError = function(err) {
+      this.emit("error", err);
+      this.writable = false;
+      this.destroy();
+      if (this._inflate && this._inflate.destroy) {
+        this._inflate.destroy();
+      }
+      if (this._filter) {
+        this._filter.destroy();
+        this._filter.on("error", function() {
+        });
+      }
+      this.errord = true;
+    };
+    ParserAsync.prototype._inflateData = function(data2) {
+      if (!this._inflate) {
+        if (this._bitmapInfo.interlace) {
+          this._inflate = zlib2.createInflate();
+          this._inflate.on("error", this.emit.bind(this, "error"));
+          this._filter.on("complete", this._complete.bind(this));
+          this._inflate.pipe(this._filter);
+        } else {
+          let rowSize = (this._bitmapInfo.width * this._bitmapInfo.bpp * this._bitmapInfo.depth + 7 >> 3) + 1;
+          let imageSize = rowSize * this._bitmapInfo.height;
+          let chunkSize = Math.max(imageSize, zlib2.Z_MIN_CHUNK);
+          this._inflate = zlib2.createInflate({ chunkSize });
+          let leftToInflate = imageSize;
+          let emitError = this.emit.bind(this, "error");
+          this._inflate.on("error", function(err) {
+            if (!leftToInflate) {
+              return;
+            }
+            emitError(err);
+          });
+          this._filter.on("complete", this._complete.bind(this));
+          let filterWrite = this._filter.write.bind(this._filter);
+          this._inflate.on("data", function(chunk) {
+            if (!leftToInflate) {
+              return;
+            }
+            if (chunk.length > leftToInflate) {
+              chunk = chunk.slice(0, leftToInflate);
+            }
+            leftToInflate -= chunk.length;
+            filterWrite(chunk);
+          });
+          this._inflate.on("end", this._filter.end.bind(this._filter));
+        }
+      }
+      this._inflate.write(data2);
+    };
+    ParserAsync.prototype._handleMetaData = function(metaData) {
+      this._metaData = metaData;
+      this._bitmapInfo = Object.create(metaData);
+      this._filter = new FilterAsync(this._bitmapInfo);
+    };
+    ParserAsync.prototype._handleTransColor = function(transColor) {
+      this._bitmapInfo.transColor = transColor;
+    };
+    ParserAsync.prototype._handlePalette = function(palette) {
+      this._bitmapInfo.palette = palette;
+    };
+    ParserAsync.prototype._simpleTransparency = function() {
+      this._metaData.alpha = true;
+    };
+    ParserAsync.prototype._headersFinished = function() {
+      this.emit("metadata", this._metaData);
+    };
+    ParserAsync.prototype._finished = function() {
+      if (this.errord) {
+        return;
+      }
+      if (!this._inflate) {
+        this.emit("error", "No Inflate block");
+      } else {
+        this._inflate.end();
+      }
+    };
+    ParserAsync.prototype._complete = function(filteredData) {
+      if (this.errord) {
+        return;
+      }
+      let normalisedBitmapData;
+      try {
+        let bitmapData = bitmapper.dataToBitMap(filteredData, this._bitmapInfo);
+        normalisedBitmapData = formatNormaliser(bitmapData, this._bitmapInfo);
+        bitmapData = null;
+      } catch (ex) {
+        this._handleError(ex);
+        return;
+      }
+      this.emit("parsed", normalisedBitmapData);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/bitpacker.js
+var require_bitpacker = __commonJS({
+  "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
+    "use strict";
+    var constants2 = require_constants();
+    module.exports = function(dataIn, width, height, options) {
+      let outHasAlpha = [constants2.COLORTYPE_COLOR_ALPHA, constants2.COLORTYPE_ALPHA].indexOf(
+        options.colorType
+      ) !== -1;
+      if (options.colorType === options.inputColorType) {
+        let bigEndian = (function() {
+          let buffer = new ArrayBuffer(2);
+          new DataView(buffer).setInt16(
+            0,
+            256,
+            true
+            /* littleEndian */
+          );
+          return new Int16Array(buffer)[0] !== 256;
+        })();
+        if (options.bitDepth === 8 || options.bitDepth === 16 && bigEndian) {
+          return dataIn;
+        }
+      }
+      let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
+      let maxValue = 255;
+      let inBpp = constants2.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      if (inBpp === 4 && !options.inputHasAlpha) {
+        inBpp = 3;
+      }
+      let outBpp = constants2.COLORTYPE_TO_BPP_MAP[options.colorType];
+      if (options.bitDepth === 16) {
+        maxValue = 65535;
+        outBpp *= 2;
+      }
+      let outData = Buffer.alloc(width * height * outBpp);
+      let inIndex = 0;
+      let outIndex = 0;
+      let bgColor = options.bgColor || {};
+      if (bgColor.red === void 0) {
+        bgColor.red = maxValue;
+      }
+      if (bgColor.green === void 0) {
+        bgColor.green = maxValue;
+      }
+      if (bgColor.blue === void 0) {
+        bgColor.blue = maxValue;
+      }
+      function getRGBA() {
+        let red;
+        let green;
+        let blue;
+        let alpha = maxValue;
+        switch (options.inputColorType) {
+          case constants2.COLORTYPE_COLOR_ALPHA:
+            alpha = data2[inIndex + 3];
+            red = data2[inIndex];
+            green = data2[inIndex + 1];
+            blue = data2[inIndex + 2];
+            break;
+          case constants2.COLORTYPE_COLOR:
+            red = data2[inIndex];
+            green = data2[inIndex + 1];
+            blue = data2[inIndex + 2];
+            break;
+          case constants2.COLORTYPE_ALPHA:
+            alpha = data2[inIndex + 1];
+            red = data2[inIndex];
+            green = red;
+            blue = red;
+            break;
+          case constants2.COLORTYPE_GRAYSCALE:
+            red = data2[inIndex];
+            green = red;
+            blue = red;
+            break;
+          default:
+            throw new Error(
+              "input color type:" + options.inputColorType + " is not supported at present"
+            );
+        }
+        if (options.inputHasAlpha) {
+          if (!outHasAlpha) {
+            alpha /= maxValue;
+            red = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.red + alpha * red), 0),
+              maxValue
+            );
+            green = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.green + alpha * green), 0),
+              maxValue
+            );
+            blue = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.blue + alpha * blue), 0),
+              maxValue
+            );
+          }
+        }
+        return { red, green, blue, alpha };
+      }
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let rgba = getRGBA(data2, inIndex);
+          switch (options.colorType) {
+            case constants2.COLORTYPE_COLOR_ALPHA:
+            case constants2.COLORTYPE_COLOR:
+              if (options.bitDepth === 8) {
+                outData[outIndex] = rgba.red;
+                outData[outIndex + 1] = rgba.green;
+                outData[outIndex + 2] = rgba.blue;
+                if (outHasAlpha) {
+                  outData[outIndex + 3] = rgba.alpha;
+                }
+              } else {
+                outData.writeUInt16BE(rgba.red, outIndex);
+                outData.writeUInt16BE(rgba.green, outIndex + 2);
+                outData.writeUInt16BE(rgba.blue, outIndex + 4);
+                if (outHasAlpha) {
+                  outData.writeUInt16BE(rgba.alpha, outIndex + 6);
+                }
+              }
+              break;
+            case constants2.COLORTYPE_ALPHA:
+            case constants2.COLORTYPE_GRAYSCALE: {
+              let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
+              if (options.bitDepth === 8) {
+                outData[outIndex] = grayscale;
+                if (outHasAlpha) {
+                  outData[outIndex + 1] = rgba.alpha;
+                }
+              } else {
+                outData.writeUInt16BE(grayscale, outIndex);
+                if (outHasAlpha) {
+                  outData.writeUInt16BE(rgba.alpha, outIndex + 2);
+                }
+              }
+              break;
+            }
+            default:
+              throw new Error("unrecognised color Type " + options.colorType);
+          }
+          inIndex += inBpp;
+          outIndex += outBpp;
+        }
+      }
+      return outData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-pack.js
+var require_filter_pack = __commonJS({
+  "node_modules/pngjs/lib/filter-pack.js"(exports, module) {
+    "use strict";
+    var paethPredictor = require_paeth_predictor();
+    function filterNone(pxData, pxPos, byteWidth, rawData, rawPos) {
+      for (let x = 0; x < byteWidth; x++) {
+        rawData[rawPos + x] = pxData[pxPos + x];
+      }
+    }
+    function filterSumNone(pxData, pxPos, byteWidth) {
+      let sum = 0;
+      let length = pxPos + byteWidth;
+      for (let i = pxPos; i < length; i++) {
+        sum += Math.abs(pxData[i]);
+      }
+      return sum;
+    }
+    function filterSub(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let val = pxData[pxPos + x] - left;
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumSub(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let val = pxData[pxPos + x] - left;
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterUp(pxData, pxPos, byteWidth, rawData, rawPos) {
+      for (let x = 0; x < byteWidth; x++) {
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - up;
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumUp(pxData, pxPos, byteWidth) {
+      let sum = 0;
+      let length = pxPos + byteWidth;
+      for (let x = pxPos; x < length; x++) {
+        let up = pxPos > 0 ? pxData[x - byteWidth] : 0;
+        let val = pxData[x] - up;
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterAvg(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - (left + up >> 1);
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumAvg(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - (left + up >> 1);
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterPaeth(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let upleft = pxPos > 0 && x >= bpp ? pxData[pxPos + x - (byteWidth + bpp)] : 0;
+        let val = pxData[pxPos + x] - paethPredictor(left, up, upleft);
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumPaeth(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let upleft = pxPos > 0 && x >= bpp ? pxData[pxPos + x - (byteWidth + bpp)] : 0;
+        let val = pxData[pxPos + x] - paethPredictor(left, up, upleft);
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    var filters = {
+      0: filterNone,
+      1: filterSub,
+      2: filterUp,
+      3: filterAvg,
+      4: filterPaeth
+    };
+    var filterSums = {
+      0: filterSumNone,
+      1: filterSumSub,
+      2: filterSumUp,
+      3: filterSumAvg,
+      4: filterSumPaeth
+    };
+    module.exports = function(pxData, width, height, options, bpp) {
+      let filterTypes;
+      if (!("filterType" in options) || options.filterType === -1) {
+        filterTypes = [0, 1, 2, 3, 4];
+      } else if (typeof options.filterType === "number") {
+        filterTypes = [options.filterType];
+      } else {
+        throw new Error("unrecognised filter types");
+      }
+      if (options.bitDepth === 16) {
+        bpp *= 2;
+      }
+      let byteWidth = width * bpp;
+      let rawPos = 0;
+      let pxPos = 0;
+      let rawData = Buffer.alloc((byteWidth + 1) * height);
+      let sel = filterTypes[0];
+      for (let y = 0; y < height; y++) {
+        if (filterTypes.length > 1) {
+          let min = Infinity;
+          for (let i = 0; i < filterTypes.length; i++) {
+            let sum = filterSums[filterTypes[i]](pxData, pxPos, byteWidth, bpp);
+            if (sum < min) {
+              sel = filterTypes[i];
+              min = sum;
+            }
+          }
+        }
+        rawData[rawPos] = sel;
+        rawPos++;
+        filters[sel](pxData, pxPos, byteWidth, rawData, rawPos, bpp);
+        rawPos += byteWidth;
+        pxPos += byteWidth;
+      }
+      return rawData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer.js
+var require_packer = __commonJS({
+  "node_modules/pngjs/lib/packer.js"(exports, module) {
+    "use strict";
+    var constants2 = require_constants();
+    var CrcStream = require_crc();
+    var bitPacker = require_bitpacker();
+    var filter2 = require_filter_pack();
+    var zlib2 = __require("zlib");
+    var Packer = module.exports = function(options) {
+      this._options = options;
+      options.deflateChunkSize = options.deflateChunkSize || 32 * 1024;
+      options.deflateLevel = options.deflateLevel != null ? options.deflateLevel : 9;
+      options.deflateStrategy = options.deflateStrategy != null ? options.deflateStrategy : 3;
+      options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
+      options.deflateFactory = options.deflateFactory || zlib2.createDeflate;
+      options.bitDepth = options.bitDepth || 8;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants2.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants2.COLORTYPE_COLOR_ALPHA;
+      if ([
+        constants2.COLORTYPE_GRAYSCALE,
+        constants2.COLORTYPE_COLOR,
+        constants2.COLORTYPE_COLOR_ALPHA,
+        constants2.COLORTYPE_ALPHA
+      ].indexOf(options.colorType) === -1) {
+        throw new Error(
+          "option color type:" + options.colorType + " is not supported at present"
+        );
+      }
+      if ([
+        constants2.COLORTYPE_GRAYSCALE,
+        constants2.COLORTYPE_COLOR,
+        constants2.COLORTYPE_COLOR_ALPHA,
+        constants2.COLORTYPE_ALPHA
+      ].indexOf(options.inputColorType) === -1) {
+        throw new Error(
+          "option input color type:" + options.inputColorType + " is not supported at present"
+        );
+      }
+      if (options.bitDepth !== 8 && options.bitDepth !== 16) {
+        throw new Error(
+          "option bit depth:" + options.bitDepth + " is not supported at present"
+        );
+      }
+    };
+    Packer.prototype.getDeflateOptions = function() {
+      return {
+        chunkSize: this._options.deflateChunkSize,
+        level: this._options.deflateLevel,
+        strategy: this._options.deflateStrategy
+      };
+    };
+    Packer.prototype.createDeflate = function() {
+      return this._options.deflateFactory(this.getDeflateOptions());
+    };
+    Packer.prototype.filterData = function(data2, width, height) {
+      let packedData = bitPacker(data2, width, height, this._options);
+      let bpp = constants2.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let filteredData = filter2(packedData, width, height, this._options, bpp);
+      return filteredData;
+    };
+    Packer.prototype._packChunk = function(type2, data2) {
+      let len = data2 ? data2.length : 0;
+      let buf = Buffer.alloc(len + 12);
+      buf.writeUInt32BE(len, 0);
+      buf.writeUInt32BE(type2, 4);
+      if (data2) {
+        data2.copy(buf, 8);
+      }
+      buf.writeInt32BE(
+        CrcStream.crc32(buf.slice(4, buf.length - 4)),
+        buf.length - 4
+      );
+      return buf;
+    };
+    Packer.prototype.packGAMA = function(gamma) {
+      let buf = Buffer.alloc(4);
+      buf.writeUInt32BE(Math.floor(gamma * constants2.GAMMA_DIVISION), 0);
+      return this._packChunk(constants2.TYPE_gAMA, buf);
+    };
+    Packer.prototype.packIHDR = function(width, height) {
+      let buf = Buffer.alloc(13);
+      buf.writeUInt32BE(width, 0);
+      buf.writeUInt32BE(height, 4);
+      buf[8] = this._options.bitDepth;
+      buf[9] = this._options.colorType;
+      buf[10] = 0;
+      buf[11] = 0;
+      buf[12] = 0;
+      return this._packChunk(constants2.TYPE_IHDR, buf);
+    };
+    Packer.prototype.packIDAT = function(data2) {
+      return this._packChunk(constants2.TYPE_IDAT, data2);
+    };
+    Packer.prototype.packIEND = function() {
+      return this._packChunk(constants2.TYPE_IEND, null);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer-async.js
+var require_packer_async = __commonJS({
+  "node_modules/pngjs/lib/packer-async.js"(exports, module) {
+    "use strict";
+    var util4 = __require("util");
+    var Stream = __require("stream");
+    var constants2 = require_constants();
+    var Packer = require_packer();
+    var PackerAsync = module.exports = function(opt) {
+      Stream.call(this);
+      let options = opt || {};
+      this._packer = new Packer(options);
+      this._deflate = this._packer.createDeflate();
+      this.readable = true;
+    };
+    util4.inherits(PackerAsync, Stream);
+    PackerAsync.prototype.pack = function(data2, width, height, gamma) {
+      this.emit("data", Buffer.from(constants2.PNG_SIGNATURE));
+      this.emit("data", this._packer.packIHDR(width, height));
+      if (gamma) {
+        this.emit("data", this._packer.packGAMA(gamma));
+      }
+      let filteredData = this._packer.filterData(data2, width, height);
+      this._deflate.on("error", this.emit.bind(this, "error"));
+      this._deflate.on(
+        "data",
+        function(compressedData) {
+          this.emit("data", this._packer.packIDAT(compressedData));
+        }.bind(this)
+      );
+      this._deflate.on(
+        "end",
+        function() {
+          this.emit("data", this._packer.packIEND());
+          this.emit("end");
+        }.bind(this)
+      );
+      this._deflate.end(filteredData);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/sync-inflate.js
+var require_sync_inflate = __commonJS({
+  "node_modules/pngjs/lib/sync-inflate.js"(exports, module) {
+    "use strict";
+    var assert2 = __require("assert").ok;
+    var zlib2 = __require("zlib");
+    var util4 = __require("util");
+    var kMaxLength = __require("buffer").kMaxLength;
+    function Inflate(opts) {
+      if (!(this instanceof Inflate)) {
+        return new Inflate(opts);
+      }
+      if (opts && opts.chunkSize < zlib2.Z_MIN_CHUNK) {
+        opts.chunkSize = zlib2.Z_MIN_CHUNK;
+      }
+      zlib2.Inflate.call(this, opts);
+      this._offset = this._offset === void 0 ? this._outOffset : this._offset;
+      this._buffer = this._buffer || this._outBuffer;
+      if (opts && opts.maxLength != null) {
+        this._maxLength = opts.maxLength;
+      }
+    }
+    function createInflate(opts) {
+      return new Inflate(opts);
+    }
+    function _close(engine, callback) {
+      if (callback) {
+        process.nextTick(callback);
+      }
+      if (!engine._handle) {
+        return;
+      }
+      engine._handle.close();
+      engine._handle = null;
+    }
+    Inflate.prototype._processChunk = function(chunk, flushFlag, asyncCb) {
+      if (typeof asyncCb === "function") {
+        return zlib2.Inflate._processChunk.call(this, chunk, flushFlag, asyncCb);
+      }
+      let self2 = this;
+      let availInBefore = chunk && chunk.length;
+      let availOutBefore = this._chunkSize - this._offset;
+      let leftToInflate = this._maxLength;
+      let inOff = 0;
+      let buffers = [];
+      let nread = 0;
+      let error62;
+      this.on("error", function(err) {
+        error62 = err;
+      });
+      function handleChunk(availInAfter, availOutAfter) {
+        if (self2._hadError) {
+          return;
+        }
+        let have = availOutBefore - availOutAfter;
+        assert2(have >= 0, "have should not go down");
+        if (have > 0) {
+          let out = self2._buffer.slice(self2._offset, self2._offset + have);
+          self2._offset += have;
+          if (out.length > leftToInflate) {
+            out = out.slice(0, leftToInflate);
+          }
+          buffers.push(out);
+          nread += out.length;
+          leftToInflate -= out.length;
+          if (leftToInflate === 0) {
+            return false;
+          }
+        }
+        if (availOutAfter === 0 || self2._offset >= self2._chunkSize) {
+          availOutBefore = self2._chunkSize;
+          self2._offset = 0;
+          self2._buffer = Buffer.allocUnsafe(self2._chunkSize);
+        }
+        if (availOutAfter === 0) {
+          inOff += availInBefore - availInAfter;
+          availInBefore = availInAfter;
+          return true;
+        }
+        return false;
+      }
+      assert2(this._handle, "zlib binding closed");
+      let res;
+      do {
+        res = this._handle.writeSync(
+          flushFlag,
+          chunk,
+          // in
+          inOff,
+          // in_off
+          availInBefore,
+          // in_len
+          this._buffer,
+          // out
+          this._offset,
+          //out_off
+          availOutBefore
+        );
+        res = res || this._writeState;
+      } while (!this._hadError && handleChunk(res[0], res[1]));
+      if (this._hadError) {
+        throw error62;
+      }
+      if (nread >= kMaxLength) {
+        _close(this);
+        throw new RangeError(
+          "Cannot create final Buffer. It would be larger than 0x" + kMaxLength.toString(16) + " bytes"
+        );
+      }
+      let buf = Buffer.concat(buffers, nread);
+      _close(this);
+      return buf;
+    };
+    util4.inherits(Inflate, zlib2.Inflate);
+    function zlibBufferSync(engine, buffer) {
+      if (typeof buffer === "string") {
+        buffer = Buffer.from(buffer);
+      }
+      if (!(buffer instanceof Buffer)) {
+        throw new TypeError("Not a string or buffer");
+      }
+      let flushFlag = engine._finishFlushFlag;
+      if (flushFlag == null) {
+        flushFlag = zlib2.Z_FINISH;
+      }
+      return engine._processChunk(buffer, flushFlag);
+    }
+    function inflateSync(buffer, opts) {
+      return zlibBufferSync(new Inflate(opts), buffer);
+    }
+    module.exports = exports = inflateSync;
+    exports.Inflate = Inflate;
+    exports.createInflate = createInflate;
+    exports.inflateSync = inflateSync;
+  }
+});
+
+// node_modules/pngjs/lib/sync-reader.js
+var require_sync_reader = __commonJS({
+  "node_modules/pngjs/lib/sync-reader.js"(exports, module) {
+    "use strict";
+    var SyncReader = module.exports = function(buffer) {
+      this._buffer = buffer;
+      this._reads = [];
+    };
+    SyncReader.prototype.read = function(length, callback) {
+      this._reads.push({
+        length: Math.abs(length),
+        // if length < 0 then at most this length
+        allowLess: length < 0,
+        func: callback
+      });
+    };
+    SyncReader.prototype.process = function() {
+      while (this._reads.length > 0 && this._buffer.length) {
+        let read = this._reads[0];
+        if (this._buffer.length && (this._buffer.length >= read.length || read.allowLess)) {
+          this._reads.shift();
+          let buf = this._buffer;
+          this._buffer = buf.slice(read.length);
+          read.func.call(this, buf.slice(0, read.length));
+        } else {
+          break;
+        }
+      }
+      if (this._reads.length > 0) {
+        return new Error("There are some read requests waitng on finished stream");
+      }
+      if (this._buffer.length > 0) {
+        return new Error("unrecognised content at end of stream");
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse-sync.js
+var require_filter_parse_sync = __commonJS({
+  "node_modules/pngjs/lib/filter-parse-sync.js"(exports) {
+    "use strict";
+    var SyncReader = require_sync_reader();
+    var Filter = require_filter_parse();
+    exports.process = function(inBuffer, bitmapInfo) {
+      let outBuffers = [];
+      let reader = new SyncReader(inBuffer);
+      let filter2 = new Filter(bitmapInfo, {
+        read: reader.read.bind(reader),
+        write: function(bufferPart) {
+          outBuffers.push(bufferPart);
+        },
+        complete: function() {
+        }
+      });
+      filter2.start();
+      reader.process();
+      return Buffer.concat(outBuffers);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser-sync.js
+var require_parser_sync = __commonJS({
+  "node_modules/pngjs/lib/parser-sync.js"(exports, module) {
+    "use strict";
+    var hasSyncZlib = true;
+    var zlib2 = __require("zlib");
+    var inflateSync = require_sync_inflate();
+    if (!zlib2.deflateSync) {
+      hasSyncZlib = false;
+    }
+    var SyncReader = require_sync_reader();
+    var FilterSync = require_filter_parse_sync();
+    var Parser = require_parser();
+    var bitmapper = require_bitmapper();
+    var formatNormaliser = require_format_normaliser();
+    module.exports = function(buffer, options) {
+      if (!hasSyncZlib) {
+        throw new Error(
+          "To use the sync capability of this library in old node versions, please pin pngjs to v2.3.0"
+        );
+      }
+      let err;
+      function handleError2(_err_) {
+        err = _err_;
+      }
+      let metaData;
+      function handleMetaData(_metaData_) {
+        metaData = _metaData_;
+      }
+      function handleTransColor(transColor) {
+        metaData.transColor = transColor;
+      }
+      function handlePalette(palette) {
+        metaData.palette = palette;
+      }
+      function handleSimpleTransparency() {
+        metaData.alpha = true;
+      }
+      let gamma;
+      function handleGamma(_gamma_) {
+        gamma = _gamma_;
+      }
+      let inflateDataList = [];
+      function handleInflateData(inflatedData2) {
+        inflateDataList.push(inflatedData2);
+      }
+      let reader = new SyncReader(buffer);
+      let parser = new Parser(options, {
+        read: reader.read.bind(reader),
+        error: handleError2,
+        metadata: handleMetaData,
+        gamma: handleGamma,
+        palette: handlePalette,
+        transColor: handleTransColor,
+        inflateData: handleInflateData,
+        simpleTransparency: handleSimpleTransparency
+      });
+      parser.start();
+      reader.process();
+      if (err) {
+        throw err;
+      }
+      let inflateData = Buffer.concat(inflateDataList);
+      inflateDataList.length = 0;
+      let inflatedData;
+      if (metaData.interlace) {
+        inflatedData = zlib2.inflateSync(inflateData);
+      } else {
+        let rowSize = (metaData.width * metaData.bpp * metaData.depth + 7 >> 3) + 1;
+        let imageSize = rowSize * metaData.height;
+        inflatedData = inflateSync(inflateData, {
+          chunkSize: imageSize,
+          maxLength: imageSize
+        });
+      }
+      inflateData = null;
+      if (!inflatedData || !inflatedData.length) {
+        throw new Error("bad png - invalid inflate data response");
+      }
+      let unfilteredData = FilterSync.process(inflatedData, metaData);
+      inflateData = null;
+      let bitmapData = bitmapper.dataToBitMap(unfilteredData, metaData);
+      unfilteredData = null;
+      let normalisedBitmapData = formatNormaliser(bitmapData, metaData);
+      metaData.data = normalisedBitmapData;
+      metaData.gamma = gamma || 0;
+      return metaData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer-sync.js
+var require_packer_sync = __commonJS({
+  "node_modules/pngjs/lib/packer-sync.js"(exports, module) {
+    "use strict";
+    var hasSyncZlib = true;
+    var zlib2 = __require("zlib");
+    if (!zlib2.deflateSync) {
+      hasSyncZlib = false;
+    }
+    var constants2 = require_constants();
+    var Packer = require_packer();
+    module.exports = function(metaData, opt) {
+      if (!hasSyncZlib) {
+        throw new Error(
+          "To use the sync capability of this library in old node versions, please pin pngjs to v2.3.0"
+        );
+      }
+      let options = opt || {};
+      let packer = new Packer(options);
+      let chunks = [];
+      chunks.push(Buffer.from(constants2.PNG_SIGNATURE));
+      chunks.push(packer.packIHDR(metaData.width, metaData.height));
+      if (metaData.gamma) {
+        chunks.push(packer.packGAMA(metaData.gamma));
+      }
+      let filteredData = packer.filterData(
+        metaData.data,
+        metaData.width,
+        metaData.height
+      );
+      let compressedData = zlib2.deflateSync(
+        filteredData,
+        packer.getDeflateOptions()
+      );
+      filteredData = null;
+      if (!compressedData || !compressedData.length) {
+        throw new Error("bad png - invalid compressed data response");
+      }
+      chunks.push(packer.packIDAT(compressedData));
+      chunks.push(packer.packIEND());
+      return Buffer.concat(chunks);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/png-sync.js
+var require_png_sync = __commonJS({
+  "node_modules/pngjs/lib/png-sync.js"(exports) {
+    "use strict";
+    var parse4 = require_parser_sync();
+    var pack = require_packer_sync();
+    exports.read = function(buffer, options) {
+      return parse4(buffer, options || {});
+    };
+    exports.write = function(png, options) {
+      return pack(png, options);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/png.js
+var require_png = __commonJS({
+  "node_modules/pngjs/lib/png.js"(exports) {
+    "use strict";
+    var util4 = __require("util");
+    var Stream = __require("stream");
+    var Parser = require_parser_async();
+    var Packer = require_packer_async();
+    var PNGSync = require_png_sync();
+    var PNG = exports.PNG = function(options) {
+      Stream.call(this);
+      options = options || {};
+      this.width = options.width | 0;
+      this.height = options.height | 0;
+      this.data = this.width > 0 && this.height > 0 ? Buffer.alloc(4 * this.width * this.height) : null;
+      if (options.fill && this.data) {
+        this.data.fill(0);
+      }
+      this.gamma = 0;
+      this.readable = this.writable = true;
+      this._parser = new Parser(options);
+      this._parser.on("error", this.emit.bind(this, "error"));
+      this._parser.on("close", this._handleClose.bind(this));
+      this._parser.on("metadata", this._metadata.bind(this));
+      this._parser.on("gamma", this._gamma.bind(this));
+      this._parser.on(
+        "parsed",
+        function(data2) {
+          this.data = data2;
+          this.emit("parsed", data2);
+        }.bind(this)
+      );
+      this._packer = new Packer(options);
+      this._packer.on("data", this.emit.bind(this, "data"));
+      this._packer.on("end", this.emit.bind(this, "end"));
+      this._parser.on("close", this._handleClose.bind(this));
+      this._packer.on("error", this.emit.bind(this, "error"));
+    };
+    util4.inherits(PNG, Stream);
+    PNG.sync = PNGSync;
+    PNG.prototype.pack = function() {
+      if (!this.data || !this.data.length) {
+        this.emit("error", "No data provided");
+        return this;
+      }
+      process.nextTick(
+        function() {
+          this._packer.pack(this.data, this.width, this.height, this.gamma);
+        }.bind(this)
+      );
+      return this;
+    };
+    PNG.prototype.parse = function(data2, callback) {
+      if (callback) {
+        let onParsed, onError;
+        onParsed = function(parsedData) {
+          this.removeListener("error", onError);
+          this.data = parsedData;
+          callback(null, this);
+        }.bind(this);
+        onError = function(err) {
+          this.removeListener("parsed", onParsed);
+          callback(err, null);
+        }.bind(this);
+        this.once("parsed", onParsed);
+        this.once("error", onError);
+      }
+      this.end(data2);
+      return this;
+    };
+    PNG.prototype.write = function(data2) {
+      this._parser.write(data2);
+      return true;
+    };
+    PNG.prototype.end = function(data2) {
+      this._parser.end(data2);
+    };
+    PNG.prototype._metadata = function(metadata) {
+      this.width = metadata.width;
+      this.height = metadata.height;
+      this.emit("metadata", metadata);
+    };
+    PNG.prototype._gamma = function(gamma) {
+      this.gamma = gamma;
+    };
+    PNG.prototype._handleClose = function() {
+      if (!this._parser.writable && !this._packer.readable) {
+        this.emit("close");
+      }
+    };
+    PNG.bitblt = function(src, dst, srcX, srcY, width, height, deltaX, deltaY) {
+      srcX |= 0;
+      srcY |= 0;
+      width |= 0;
+      height |= 0;
+      deltaX |= 0;
+      deltaY |= 0;
+      if (srcX > src.width || srcY > src.height || srcX + width > src.width || srcY + height > src.height) {
+        throw new Error("bitblt reading outside image");
+      }
+      if (deltaX > dst.width || deltaY > dst.height || deltaX + width > dst.width || deltaY + height > dst.height) {
+        throw new Error("bitblt writing outside image");
+      }
+      for (let y = 0; y < height; y++) {
+        src.data.copy(
+          dst.data,
+          (deltaY + y) * dst.width + deltaX << 2,
+          (srcY + y) * src.width + srcX << 2,
+          (srcY + y) * src.width + srcX + width << 2
+        );
+      }
+    };
+    PNG.prototype.bitblt = function(dst, srcX, srcY, width, height, deltaX, deltaY) {
+      PNG.bitblt(this, dst, srcX, srcY, width, height, deltaX, deltaY);
+      return this;
+    };
+    PNG.adjustGamma = function(src) {
+      if (src.gamma) {
+        for (let y = 0; y < src.height; y++) {
+          for (let x = 0; x < src.width; x++) {
+            let idx = src.width * y + x << 2;
+            for (let i = 0; i < 3; i++) {
+              let sample = src.data[idx + i] / 255;
+              sample = Math.pow(sample, 1 / 2.2 / src.gamma);
+              src.data[idx + i] = Math.round(sample * 255);
+            }
+          }
+        }
+        src.gamma = 0;
+      }
+    };
+    PNG.prototype.adjustGamma = function() {
+      PNG.adjustGamma(this);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/utils.js
+var require_utils5 = __commonJS({
+  "node_modules/qrcode/lib/renderer/utils.js"(exports) {
+    function hex2rgba(hex3) {
+      if (typeof hex3 === "number") {
+        hex3 = hex3.toString();
+      }
+      if (typeof hex3 !== "string") {
+        throw new Error("Color should be defined as hex string");
+      }
+      let hexCode = hex3.slice().replace("#", "").split("");
+      if (hexCode.length < 3 || hexCode.length === 5 || hexCode.length > 8) {
+        throw new Error("Invalid hex color: " + hex3);
+      }
+      if (hexCode.length === 3 || hexCode.length === 4) {
+        hexCode = Array.prototype.concat.apply([], hexCode.map(function(c) {
+          return [c, c];
+        }));
+      }
+      if (hexCode.length === 6) hexCode.push("F", "F");
+      const hexValue2 = parseInt(hexCode.join(""), 16);
+      return {
+        r: hexValue2 >> 24 & 255,
+        g: hexValue2 >> 16 & 255,
+        b: hexValue2 >> 8 & 255,
+        a: hexValue2 & 255,
+        hex: "#" + hexCode.slice(0, 6).join("")
+      };
+    }
+    exports.getOptions = function getOptions(options) {
+      if (!options) options = {};
+      if (!options.color) options.color = {};
+      const margin = typeof options.margin === "undefined" || options.margin === null || options.margin < 0 ? 4 : options.margin;
+      const width = options.width && options.width >= 21 ? options.width : void 0;
+      const scale = options.scale || 4;
+      return {
+        width,
+        scale: width ? 4 : scale,
+        margin,
+        color: {
+          dark: hex2rgba(options.color.dark || "#000000ff"),
+          light: hex2rgba(options.color.light || "#ffffffff")
+        },
+        type: options.type,
+        rendererOpts: options.rendererOpts || {}
+      };
+    };
+    exports.getScale = function getScale(qrSize, opts) {
+      return opts.width && opts.width >= qrSize + opts.margin * 2 ? opts.width / (qrSize + opts.margin * 2) : opts.scale;
+    };
+    exports.getImageWidth = function getImageWidth(qrSize, opts) {
+      const scale = exports.getScale(qrSize, opts);
+      return Math.floor((qrSize + opts.margin * 2) * scale);
+    };
+    exports.qrToImageData = function qrToImageData(imgData, qr, opts) {
+      const size = qr.modules.size;
+      const data2 = qr.modules.data;
+      const scale = exports.getScale(size, opts);
+      const symbolSize = Math.floor((size + opts.margin * 2) * scale);
+      const scaledMargin = opts.margin * scale;
+      const palette = [opts.color.light, opts.color.dark];
+      for (let i = 0; i < symbolSize; i++) {
+        for (let j = 0; j < symbolSize; j++) {
+          let posDst = (i * symbolSize + j) * 4;
+          let pxColor = opts.color.light;
+          if (i >= scaledMargin && j >= scaledMargin && i < symbolSize - scaledMargin && j < symbolSize - scaledMargin) {
+            const iSrc = Math.floor((i - scaledMargin) / scale);
+            const jSrc = Math.floor((j - scaledMargin) / scale);
+            pxColor = palette[data2[iSrc * size + jSrc] ? 1 : 0];
+          }
+          imgData[posDst++] = pxColor.r;
+          imgData[posDst++] = pxColor.g;
+          imgData[posDst++] = pxColor.b;
+          imgData[posDst] = pxColor.a;
+        }
+      }
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/png.js
+var require_png2 = __commonJS({
+  "node_modules/qrcode/lib/renderer/png.js"(exports) {
+    var fs7 = __require("fs");
+    var PNG = require_png().PNG;
+    var Utils = require_utils5();
+    exports.render = function render(qrData, options) {
+      const opts = Utils.getOptions(options);
+      const pngOpts = opts.rendererOpts;
+      const size = Utils.getImageWidth(qrData.modules.size, opts);
+      pngOpts.width = size;
+      pngOpts.height = size;
+      const pngImage = new PNG(pngOpts);
+      Utils.qrToImageData(pngImage.data, qrData, opts);
+      return pngImage;
+    };
+    exports.renderToDataURL = function renderToDataURL(qrData, options, cb) {
+      if (typeof cb === "undefined") {
+        cb = options;
+        options = void 0;
+      }
+      exports.renderToBuffer(qrData, options, function(err, output2) {
+        if (err) cb(err);
+        let url3 = "data:image/png;base64,";
+        url3 += output2.toString("base64");
+        cb(null, url3);
+      });
+    };
+    exports.renderToBuffer = function renderToBuffer(qrData, options, cb) {
+      if (typeof cb === "undefined") {
+        cb = options;
+        options = void 0;
+      }
+      const png = exports.render(qrData, options);
+      const buffer = [];
+      png.on("error", cb);
+      png.on("data", function(data2) {
+        buffer.push(data2);
+      });
+      png.on("end", function() {
+        cb(null, Buffer.concat(buffer));
+      });
+      png.pack();
+    };
+    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+      if (typeof cb === "undefined") {
+        cb = options;
+        options = void 0;
+      }
+      let called = false;
+      const done = (...args) => {
+        if (called) return;
+        called = true;
+        cb.apply(null, args);
+      };
+      const stream4 = fs7.createWriteStream(path6);
+      stream4.on("error", done);
+      stream4.on("close", done);
+      exports.renderToFileStream(stream4, qrData, options);
+    };
+    exports.renderToFileStream = function renderToFileStream(stream4, qrData, options) {
+      const png = exports.render(qrData, options);
+      png.pack().pipe(stream4);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/utf8.js
+var require_utf82 = __commonJS({
+  "node_modules/qrcode/lib/renderer/utf8.js"(exports) {
+    var Utils = require_utils5();
+    var BLOCK_CHAR = {
+      WW: " ",
+      WB: "\u2584",
+      BB: "\u2588",
+      BW: "\u2580"
+    };
+    var INVERTED_BLOCK_CHAR = {
+      BB: " ",
+      BW: "\u2584",
+      WW: "\u2588",
+      WB: "\u2580"
+    };
+    function getBlockChar(top, bottom, blocks) {
+      if (top && bottom) return blocks.BB;
+      if (top && !bottom) return blocks.BW;
+      if (!top && bottom) return blocks.WB;
+      return blocks.WW;
+    }
+    exports.render = function(qrData, options, cb) {
+      const opts = Utils.getOptions(options);
+      let blocks = BLOCK_CHAR;
+      if (opts.color.dark.hex === "#ffffff" || opts.color.light.hex === "#000000") {
+        blocks = INVERTED_BLOCK_CHAR;
+      }
+      const size = qrData.modules.size;
+      const data2 = qrData.modules.data;
+      let output2 = "";
+      let hMargin = Array(size + opts.margin * 2 + 1).join(blocks.WW);
+      hMargin = Array(opts.margin / 2 + 1).join(hMargin + "\n");
+      const vMargin = Array(opts.margin + 1).join(blocks.WW);
+      output2 += hMargin;
+      for (let i = 0; i < size; i += 2) {
+        output2 += vMargin;
+        for (let j = 0; j < size; j++) {
+          const topModule = data2[i * size + j];
+          const bottomModule = data2[(i + 1) * size + j];
+          output2 += getBlockChar(topModule, bottomModule, blocks);
+        }
+        output2 += vMargin + "\n";
+      }
+      output2 += hMargin.slice(0, -1);
+      if (typeof cb === "function") {
+        cb(null, output2);
+      }
+      return output2;
+    };
+    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+      if (typeof cb === "undefined") {
+        cb = options;
+        options = void 0;
+      }
+      const fs7 = __require("fs");
+      const utf8 = exports.render(qrData, options);
+      fs7.writeFile(path6, utf8, cb);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/terminal/terminal.js
+var require_terminal = __commonJS({
+  "node_modules/qrcode/lib/renderer/terminal/terminal.js"(exports) {
+    exports.render = function(qrData, options, cb) {
+      const size = qrData.modules.size;
+      const data2 = qrData.modules.data;
+      const black = "\x1B[40m  \x1B[0m";
+      const white = "\x1B[47m  \x1B[0m";
+      let output2 = "";
+      const hMargin = Array(size + 3).join(white);
+      const vMargin = Array(2).join(white);
+      output2 += hMargin + "\n";
+      for (let i = 0; i < size; ++i) {
+        output2 += white;
+        for (let j = 0; j < size; j++) {
+          output2 += data2[i * size + j] ? black : white;
+        }
+        output2 += vMargin + "\n";
+      }
+      output2 += hMargin + "\n";
+      if (typeof cb === "function") {
+        cb(null, output2);
+      }
+      return output2;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/terminal/terminal-small.js
+var require_terminal_small = __commonJS({
+  "node_modules/qrcode/lib/renderer/terminal/terminal-small.js"(exports) {
+    var backgroundWhite = "\x1B[47m";
+    var backgroundBlack = "\x1B[40m";
+    var foregroundWhite = "\x1B[37m";
+    var foregroundBlack = "\x1B[30m";
+    var reset = "\x1B[0m";
+    var lineSetupNormal = backgroundWhite + foregroundBlack;
+    var lineSetupInverse = backgroundBlack + foregroundWhite;
+    var createPalette = function(lineSetup, foregroundWhite2, foregroundBlack2) {
+      return {
+        // 1 ... white, 2 ... black, 0 ... transparent (default)
+        "00": reset + " " + lineSetup,
+        "01": reset + foregroundWhite2 + "\u2584" + lineSetup,
+        "02": reset + foregroundBlack2 + "\u2584" + lineSetup,
+        10: reset + foregroundWhite2 + "\u2580" + lineSetup,
+        11: " ",
+        12: "\u2584",
+        20: reset + foregroundBlack2 + "\u2580" + lineSetup,
+        21: "\u2580",
+        22: "\u2588"
+      };
+    };
+    var mkCodePixel = function(modules, size, x, y) {
+      const sizePlus = size + 1;
+      if (x >= sizePlus || y >= sizePlus || y < -1 || x < -1) return "0";
+      if (x >= size || y >= size || y < 0 || x < 0) return "1";
+      const idx = y * size + x;
+      return modules[idx] ? "2" : "1";
+    };
+    var mkCode = function(modules, size, x, y) {
+      return mkCodePixel(modules, size, x, y) + mkCodePixel(modules, size, x, y + 1);
+    };
+    exports.render = function(qrData, options, cb) {
+      const size = qrData.modules.size;
+      const data2 = qrData.modules.data;
+      const inverse = !!(options && options.inverse);
+      const lineSetup = options && options.inverse ? lineSetupInverse : lineSetupNormal;
+      const white = inverse ? foregroundBlack : foregroundWhite;
+      const black = inverse ? foregroundWhite : foregroundBlack;
+      const palette = createPalette(lineSetup, white, black);
+      const newLine = reset + "\n" + lineSetup;
+      let output2 = lineSetup;
+      for (let y = -1; y < size + 1; y += 2) {
+        for (let x = -1; x < size; x++) {
+          output2 += palette[mkCode(data2, size, x, y)];
+        }
+        output2 += palette[mkCode(data2, size, size, y)] + newLine;
+      }
+      output2 += reset;
+      if (typeof cb === "function") {
+        cb(null, output2);
+      }
+      return output2;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/terminal.js
+var require_terminal2 = __commonJS({
+  "node_modules/qrcode/lib/renderer/terminal.js"(exports) {
+    var big = require_terminal();
+    var small = require_terminal_small();
+    exports.render = function(qrData, options, cb) {
+      if (options && options.small) {
+        return small.render(qrData, options, cb);
+      }
+      return big.render(qrData, options, cb);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/svg-tag.js
+var require_svg_tag = __commonJS({
+  "node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
+    var Utils = require_utils5();
+    function getColorAttrib(color, attrib) {
+      const alpha = color.a / 255;
+      const str2 = attrib + '="' + color.hex + '"';
+      return alpha < 1 ? str2 + " " + attrib + '-opacity="' + alpha.toFixed(2).slice(1) + '"' : str2;
+    }
+    function svgCmd(cmd, x, y) {
+      let str2 = cmd + x;
+      if (typeof y !== "undefined") str2 += " " + y;
+      return str2;
+    }
+    function qrToPath(data2, size, margin) {
+      let path6 = "";
+      let moveBy = 0;
+      let newRow = false;
+      let lineLength = 0;
+      for (let i = 0; i < data2.length; i++) {
+        const col = Math.floor(i % size);
+        const row = Math.floor(i / size);
+        if (!col && !newRow) newRow = true;
+        if (data2[i]) {
+          lineLength++;
+          if (!(i > 0 && col > 0 && data2[i - 1])) {
+            path6 += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
+            moveBy = 0;
+            newRow = false;
+          }
+          if (!(col + 1 < size && data2[i + 1])) {
+            path6 += svgCmd("h", lineLength);
+            lineLength = 0;
+          }
+        } else {
+          moveBy++;
+        }
+      }
+      return path6;
+    }
+    exports.render = function render(qrData, options, cb) {
+      const opts = Utils.getOptions(options);
+      const size = qrData.modules.size;
+      const data2 = qrData.modules.data;
+      const qrcodesize = size + opts.margin * 2;
+      const bg = !opts.color.light.a ? "" : "<path " + getColorAttrib(opts.color.light, "fill") + ' d="M0 0h' + qrcodesize + "v" + qrcodesize + 'H0z"/>';
+      const path6 = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data2, size, opts.margin) + '"/>';
+      const viewBox = 'viewBox="0 0 ' + qrcodesize + " " + qrcodesize + '"';
+      const width = !opts.width ? "" : 'width="' + opts.width + '" height="' + opts.width + '" ';
+      const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path6 + "</svg>\n";
+      if (typeof cb === "function") {
+        cb(null, svgTag);
+      }
+      return svgTag;
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/svg.js
+var require_svg = __commonJS({
+  "node_modules/qrcode/lib/renderer/svg.js"(exports) {
+    var svgTagRenderer = require_svg_tag();
+    exports.render = svgTagRenderer.render;
+    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+      if (typeof cb === "undefined") {
+        cb = options;
+        options = void 0;
+      }
+      const fs7 = __require("fs");
+      const svgTag = exports.render(qrData, options);
+      const xmlStr = '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' + svgTag;
+      fs7.writeFile(path6, xmlStr, cb);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/renderer/canvas.js
+var require_canvas = __commonJS({
+  "node_modules/qrcode/lib/renderer/canvas.js"(exports) {
+    var Utils = require_utils5();
+    function clearCanvas(ctx, canvas, size) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!canvas.style) canvas.style = {};
+      canvas.height = size;
+      canvas.width = size;
+      canvas.style.height = size + "px";
+      canvas.style.width = size + "px";
+    }
+    function getCanvasElement() {
+      try {
+        return document.createElement("canvas");
+      } catch (e) {
+        throw new Error("You need to specify a canvas element");
+      }
+    }
+    exports.render = function render(qrData, canvas, options) {
+      let opts = options;
+      let canvasEl = canvas;
+      if (typeof opts === "undefined" && (!canvas || !canvas.getContext)) {
+        opts = canvas;
+        canvas = void 0;
+      }
+      if (!canvas) {
+        canvasEl = getCanvasElement();
+      }
+      opts = Utils.getOptions(opts);
+      const size = Utils.getImageWidth(qrData.modules.size, opts);
+      const ctx = canvasEl.getContext("2d");
+      const image = ctx.createImageData(size, size);
+      Utils.qrToImageData(image.data, qrData, opts);
+      clearCanvas(ctx, canvasEl, size);
+      ctx.putImageData(image, 0, 0);
+      return canvasEl;
+    };
+    exports.renderToDataURL = function renderToDataURL(qrData, canvas, options) {
+      let opts = options;
+      if (typeof opts === "undefined" && (!canvas || !canvas.getContext)) {
+        opts = canvas;
+        canvas = void 0;
+      }
+      if (!opts) opts = {};
+      const canvasEl = exports.render(qrData, canvas, opts);
+      const type2 = opts.type || "image/png";
+      const rendererOpts = opts.rendererOpts || {};
+      return canvasEl.toDataURL(type2, rendererOpts.quality);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/browser.js
+var require_browser2 = __commonJS({
+  "node_modules/qrcode/lib/browser.js"(exports) {
+    var canPromise = require_can_promise();
+    var QRCode2 = require_qrcode();
+    var CanvasRenderer = require_canvas();
+    var SvgRenderer = require_svg_tag();
+    function renderCanvas(renderFunc, canvas, text, opts, cb) {
+      const args = [].slice.call(arguments, 1);
+      const argsNum = args.length;
+      const isLastArgCb = typeof args[argsNum - 1] === "function";
+      if (!isLastArgCb && !canPromise()) {
+        throw new Error("Callback required as last argument");
+      }
+      if (isLastArgCb) {
+        if (argsNum < 2) {
+          throw new Error("Too few arguments provided");
+        }
+        if (argsNum === 2) {
+          cb = text;
+          text = canvas;
+          canvas = opts = void 0;
+        } else if (argsNum === 3) {
+          if (canvas.getContext && typeof cb === "undefined") {
+            cb = opts;
+            opts = void 0;
+          } else {
+            cb = opts;
+            opts = text;
+            text = canvas;
+            canvas = void 0;
+          }
+        }
+      } else {
+        if (argsNum < 1) {
+          throw new Error("Too few arguments provided");
+        }
+        if (argsNum === 1) {
+          text = canvas;
+          canvas = opts = void 0;
+        } else if (argsNum === 2 && !canvas.getContext) {
+          opts = text;
+          text = canvas;
+          canvas = void 0;
+        }
+        return new Promise(function(resolve2, reject) {
+          try {
+            const data2 = QRCode2.create(text, opts);
+            resolve2(renderFunc(data2, canvas, opts));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }
+      try {
+        const data2 = QRCode2.create(text, opts);
+        cb(null, renderFunc(data2, canvas, opts));
+      } catch (e) {
+        cb(e);
+      }
+    }
+    exports.create = QRCode2.create;
+    exports.toCanvas = renderCanvas.bind(null, CanvasRenderer.render);
+    exports.toDataURL = renderCanvas.bind(null, CanvasRenderer.renderToDataURL);
+    exports.toString = renderCanvas.bind(null, function(data2, _, opts) {
+      return SvgRenderer.render(data2, opts);
+    });
+  }
+});
+
+// node_modules/qrcode/lib/server.js
+var require_server = __commonJS({
+  "node_modules/qrcode/lib/server.js"(exports) {
+    var canPromise = require_can_promise();
+    var QRCode2 = require_qrcode();
+    var PngRenderer = require_png2();
+    var Utf8Renderer = require_utf82();
+    var TerminalRenderer = require_terminal2();
+    var SvgRenderer = require_svg();
+    function checkParams(text, opts, cb) {
+      if (typeof text === "undefined") {
+        throw new Error("String required as first argument");
+      }
+      if (typeof cb === "undefined") {
+        cb = opts;
+        opts = {};
+      }
+      if (typeof cb !== "function") {
+        if (!canPromise()) {
+          throw new Error("Callback required as last argument");
+        } else {
+          opts = cb || {};
+          cb = null;
+        }
+      }
+      return {
+        opts,
+        cb
+      };
+    }
+    function getTypeFromFilename(path6) {
+      return path6.slice((path6.lastIndexOf(".") - 1 >>> 0) + 2).toLowerCase();
+    }
+    function getRendererFromType(type2) {
+      switch (type2) {
+        case "svg":
+          return SvgRenderer;
+        case "txt":
+        case "utf8":
+          return Utf8Renderer;
+        case "png":
+        case "image/png":
+        default:
+          return PngRenderer;
+      }
+    }
+    function getStringRendererFromType(type2) {
+      switch (type2) {
+        case "svg":
+          return SvgRenderer;
+        case "terminal":
+          return TerminalRenderer;
+        case "utf8":
+        default:
+          return Utf8Renderer;
+      }
+    }
+    function render(renderFunc, text, params) {
+      if (!params.cb) {
+        return new Promise(function(resolve2, reject) {
+          try {
+            const data2 = QRCode2.create(text, params.opts);
+            return renderFunc(data2, params.opts, function(err, data3) {
+              return err ? reject(err) : resolve2(data3);
+            });
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }
+      try {
+        const data2 = QRCode2.create(text, params.opts);
+        return renderFunc(data2, params.opts, params.cb);
+      } catch (e) {
+        params.cb(e);
+      }
+    }
+    exports.create = QRCode2.create;
+    exports.toCanvas = require_browser2().toCanvas;
+    exports.toString = function toString3(text, opts, cb) {
+      const params = checkParams(text, opts, cb);
+      const type2 = params.opts ? params.opts.type : void 0;
+      const renderer = getStringRendererFromType(type2);
+      return render(renderer.render, text, params);
+    };
+    exports.toDataURL = function toDataURL(text, opts, cb) {
+      const params = checkParams(text, opts, cb);
+      const renderer = getRendererFromType(params.opts.type);
+      return render(renderer.renderToDataURL, text, params);
+    };
+    exports.toBuffer = function toBuffer(text, opts, cb) {
+      const params = checkParams(text, opts, cb);
+      const renderer = getRendererFromType(params.opts.type);
+      return render(renderer.renderToBuffer, text, params);
+    };
+    exports.toFile = function toFile(path6, text, opts, cb) {
+      if (typeof path6 !== "string" || !(typeof text === "string" || typeof text === "object")) {
+        throw new Error("Invalid argument");
+      }
+      if (arguments.length < 3 && !canPromise()) {
+        throw new Error("Too few arguments provided");
+      }
+      const params = checkParams(text, opts, cb);
+      const type2 = params.opts.type || getTypeFromFilename(path6);
+      const renderer = getRendererFromType(type2);
+      const renderToFile = renderer.renderToFile.bind(null, path6);
+      return render(renderToFile, text, params);
+    };
+    exports.toFileStream = function toFileStream(stream4, text, opts) {
+      if (arguments.length < 2) {
+        throw new Error("Too few arguments provided");
+      }
+      const params = checkParams(text, opts, stream4.emit.bind(stream4, "error"));
+      const renderer = getRendererFromType("png");
+      const renderToFileStream = renderer.renderToFileStream.bind(null, stream4);
+      render(renderToFileStream, text, params);
+    };
+  }
+});
+
+// node_modules/qrcode/lib/index.js
+var require_lib3 = __commonJS({
+  "node_modules/qrcode/lib/index.js"(exports, module) {
+    module.exports = require_server();
+  }
+});
+
+// src/cli.mjs
+import fs6 from "node:fs";
+import readline2 from "node:readline/promises";
 
 // src/config.mjs
 import fs from "node:fs";
@@ -44085,11 +48699,170 @@ function requestConfig() {
   }
   return cfg2;
 }
+function configDir() {
+  return path.dirname(configPath());
+}
+function ensureConfigDir() {
+  const dir = configDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 448 });
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(dir, 448);
+    } catch {
+    }
+  }
+  return dir;
+}
+function nextActionFor(platform) {
+  return `\u626B\u7801\u767B\u5F55: harvest login ${platform}\uFF0C\u6216\u7C98\u8D34\u5BFC\u5165: harvest cookie set ${platform}\uFF08\u8BE6\u89C1 references/cookies.md\uFF09`;
+}
+var KEY_FIELD_RULES = {
+  douyin: { required: ["ttwid"], anyOf: [["sessionid", "sessionid_ss"]], recommended: ["msToken", "s_v_web_id", "__ac_nonce"] },
+  bilibili: { required: ["SESSDATA"], anyOf: [], recommended: ["bili_jct", "buvid3"] },
+  xiaohongshu: { required: ["web_session", "a1"], anyOf: [], recommended: ["webId", "id_token", "xsecappid"] }
+};
+function parseCookiePairs(cookie) {
+  const pairs = /* @__PURE__ */ new Map();
+  for (const part of String(cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    const key = part.slice(0, i).trim();
+    if (key) pairs.set(key, part.slice(i + 1).trim());
+  }
+  return pairs;
+}
+function normalizeCookieInput(raw) {
+  let s = String(raw ?? "").trim();
+  s = s.replace(/^cookie\s*:\s*/i, "");
+  if (s.length >= 2 && (s.startsWith('"') && s.endsWith('"') || s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/\s*\r?\n\s*/g, " ").replace(/\s*;\s*/g, "; ").replace(/\s{2,}/g, " ").trim().replace(/[;\s]+$/, "");
+}
+function validateCookieFields(platform, cookie) {
+  const rules = KEY_FIELD_RULES[platform];
+  if (!rules) return { hasRequired: true, missingRequired: [], missingRecommended: [], fieldCount: 0 };
+  const pairs = parseCookiePairs(cookie);
+  const has = (k) => k.endsWith("*") ? [...pairs.keys()].some((x) => x.startsWith(k.slice(0, -1))) : pairs.has(k);
+  const missingRequired = rules.required.filter((k) => !has(k));
+  for (const group of rules.anyOf) if (!group.some(has)) missingRequired.push(group.join("/"));
+  const missingRecommended = rules.recommended.filter((k) => !has(k));
+  return { hasRequired: missingRequired.length === 0, missingRequired, missingRecommended, fieldCount: pairs.size };
+}
+function readCookiesFileRaw() {
+  const file2 = configPath();
+  if (!fs.existsSync(file2)) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (err) {
+    throw new Error(`\u89E3\u6790 ${file2} \u5931\u8D25\uFF0C\u62D2\u7EDD\u8986\u76D6: ${err.message}\uFF08\u5148\u4FEE\u590D\u6216\u5220\u9664\u8BE5\u6587\u4EF6\uFF09`);
+  }
+}
+function writeCookies(partial2) {
+  ensureConfigDir();
+  const merged = { ...readCookiesFileRaw() };
+  for (const p of PLATFORMS) if (typeof partial2?.[p] === "string" && partial2[p]) merged[p] = partial2[p];
+  const file2 = configPath();
+  const tmp = `${file2}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}
+`, { mode: 384 });
+  fs.renameSync(tmp, file2);
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(file2, 384);
+    } catch {
+    }
+  }
+  return file2;
+}
+function loginPendingPath(platform) {
+  return path.join(configDir(), `.login-${platform}.json`);
+}
+function saveLoginPending(platform, data2) {
+  ensureConfigDir();
+  const file2 = loginPendingPath(platform);
+  fs.writeFileSync(file2, `${JSON.stringify(data2, null, 2)}
+`, { mode: 384 });
+  return file2;
+}
+function loadLoginPending(platform) {
+  const file2 = loginPendingPath(platform);
+  if (!fs.existsSync(file2)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+    return raw?.blob ? raw : null;
+  } catch {
+    return null;
+  }
+}
+function clearLoginPending(platform) {
+  const meta3 = loadLoginPending(platform);
+  fs.rmSync(loginPendingPath(platform), { force: true });
+  if (meta3?.pngPath) fs.rmSync(meta3.pngPath, { force: true });
+}
+function detectKkkConfig() {
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, "karin", "@karinjs", "karin-plugin-kkk", "config", "config.json"),
+    path.join(home, "karin", "karin-plugin-kkk", "config", "config.json"),
+    path.join(home, ".config", "karin", "karin-plugin-kkk", "config.json")
+  ];
+  for (const file2 of candidates) {
+    try {
+      if (!fs.existsSync(file2)) continue;
+      const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+      const src = raw?.amagi?.cookies ?? {};
+      const platforms = PLATFORMS.filter((p) => typeof src[p] === "string" && src[p]);
+      if (platforms.length) return { path: file2, platforms };
+    } catch {
+    }
+  }
+  return null;
+}
 function configFileInfo() {
   const file2 = configPath();
   if (!fs.existsSync(file2)) return { path: file2, exists: false, mode: null };
   const mode = (fs.statSync(file2).mode & 511).toString(8).padStart(3, "0");
   return { path: file2, exists: true, mode };
+}
+
+// src/errors.mjs
+var EXIT = {
+  OK: 0,
+  ERROR: 1,
+  AUTH: 2,
+  RISK: 3,
+  UNSUPPORTED: 4,
+  DOWNLOAD: 5
+};
+var HarvestError = class extends Error {
+  constructor(exitCode, message) {
+    super(message);
+    this.name = "HarvestError";
+    this.exitCode = exitCode;
+  }
+};
+function failFrom(result, platform) {
+  const err = result?.error ?? {};
+  const kind = err.kind ?? "unknown";
+  const message = err.message || result?.message || `${platform} \u89E3\u6790\u5931\u8D25`;
+  const detail = err.code ? `${message} (${err.code})` : message;
+  switch (kind) {
+    case "auth":
+      return new HarvestError(EXIT.AUTH, `${platform} cookie \u5931\u6548\u6216\u672A\u767B\u5F55: ${detail}\uFF08\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
+    case "risk":
+    case "captcha":
+    case "forbidden":
+      return new HarvestError(EXIT.RISK, `${platform} \u89E6\u53D1\u98CE\u63A7\uFF0C\u9700\u8981\u4EBA\u5DE5\u9A8C\u8BC1\u540E\u66F4\u65B0 cookie: ${detail}\uFF08\u5148\u5728\u6D4F\u89C8\u5668\u91CC\u8FC7\u9A8C\u8BC1\u6216\u91CD\u65B0\u626B\u7801\u767B\u5F55\uFF0C\u4E0D\u8981\u53CD\u590D\u8BF7\u6C42\uFF1B\u7136\u540E\u91CD\u8BD5\u3002\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
+    case "not_found":
+    case "unavailable":
+      return new HarvestError(EXIT.UNSUPPORTED, `${platform} \u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1: ${detail}`);
+    case "network":
+      return new HarvestError(EXIT.DOWNLOAD, `${platform} \u7F51\u7EDC\u9519\u8BEF: ${detail}`);
+    default:
+      return new HarvestError(EXIT.ERROR, `${platform} \u89E3\u6790\u5931\u8D25: ${detail}`);
+  }
 }
 
 // node_modules/@ikenxuan/amagi/dist/rolldown-runtime-D7D4PA-g.mjs
@@ -45836,8 +50609,8 @@ var splitUrl = (url3) => {
     return name !== "timestamp" && name !== "x-secsdk-web-signature";
   }).join("&")];
 };
-var isSecsdkProtected = (path5, method = "GET") => {
-  return (String(method).toUpperCase() === "POST" ? PROTECTED_PATHS_POST : PROTECTED_PATHS_GET).includes(path5);
+var isSecsdkProtected = (path6, method = "GET") => {
+  return (String(method).toUpperCase() === "POST" ? PROTECTED_PATHS_POST : PROTECTED_PATHS_GET).includes(path6);
 };
 var signSecsdkWebQuery = (url3, options = {}) => {
   const ts = Math.trunc(options.ts ?? Date.now() / 1e3);
@@ -47541,10 +52314,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -47884,11 +52657,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -48338,16 +53111,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -48386,17 +53159,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -48435,8 +53208,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path5) {
+  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path6) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -65538,13 +70311,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path5 = ref.slice(1).split("/").filter(Boolean);
-  if (path5.length === 0) {
+  const path6 = ref.slice(1).split("/").filter(Boolean);
+  if (path6.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path5[0] === defsKey) {
-    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
+  if (path6[0] === defsKey) {
+    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -67650,14 +72423,14 @@ function extractUri(url3) {
   url3 = url3.trim();
   try {
     if (url3.startsWith("http://") || url3.startsWith("https://")) {
-      const path6 = new URL(url3).pathname;
-      if (!path6 || path6 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
-      return path6;
+      const path7 = new URL(url3).pathname;
+      if (!path7 || path7 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
+      return path7;
     }
     const queryIndex = url3.indexOf("?");
-    const path5 = queryIndex >= 0 ? url3.substring(0, queryIndex) : url3;
-    if (!path5 || path5 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
-    return path5;
+    const path6 = queryIndex >= 0 ? url3.substring(0, queryIndex) : url3;
+    if (!path6 || path6 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
+    return path6;
   } catch (e) {
     if (e instanceof Error && e.message.includes("Cannot extract")) throw e;
     throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
@@ -69717,9 +74490,9 @@ var createXiaohongshuGuestSession = async (send, requestConfig2) => {
   const acceptSsk = (response, exchange) => {
     try {
       let key;
-      for (const path5 of SSK_RESPONSE_CONTAINERS) {
+      for (const path6 of SSK_RESPONSE_CONTAINERS) {
         let node2 = response;
-        for (const name of path5) node2 = node2 !== null && typeof node2 === "object" ? node2[name] : void 0;
+        for (const name of path6) node2 = node2 !== null && typeof node2 === "object" ? node2[name] : void 0;
         if (node2 === null || typeof node2 !== "object" || !Object.hasOwn(node2, "ssk")) continue;
         const encrypted = node2.ssk;
         if (typeof encrypted !== "string" || !encrypted || encrypted.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encrypted)) throw new Error();
@@ -69860,10 +74633,10 @@ var prepareXiaohongshuGuestCookie = async (ctx, mint = createXiaohongshuGuestSes
 var cryptoConfig = createXiaohongshuCryptoConfig();
 var client = new Xhshow(cryptoConfig);
 var toSignTimestamp = (timestampMs) => timestampMs === void 0 ? void 0 : timestampMs / 1e3;
-var generateXSGet = (path5, a1Cookie, clientType = "xhs-pc-web", params = {}, session) => client.signXsGet(path5, a1Cookie, clientType, params, void 0, session);
-var generateXSPost = (path5, a1Cookie, clientType = "xhs-pc-web", body = {}, session) => client.signXsPost(path5, a1Cookie, clientType, body, void 0, session);
-var generateXSGetXyw = (path5, a1Cookie, clientType = "xhs-pc-web", params = {}, timestampMs) => client.signXyw("GET", path5, a1Cookie, clientType, params, toSignTimestamp(timestampMs));
-var generateXSPostXyw = (path5, a1Cookie, clientType = "xhs-pc-web", body = {}, timestampMs) => client.signXyw("POST", path5, a1Cookie, clientType, body, toSignTimestamp(timestampMs));
+var generateXSGet = (path6, a1Cookie, clientType = "xhs-pc-web", params = {}, session) => client.signXsGet(path6, a1Cookie, clientType, params, void 0, session);
+var generateXSPost = (path6, a1Cookie, clientType = "xhs-pc-web", body = {}, session) => client.signXsPost(path6, a1Cookie, clientType, body, void 0, session);
+var generateXSGetXyw = (path6, a1Cookie, clientType = "xhs-pc-web", params = {}, timestampMs) => client.signXyw("GET", path6, a1Cookie, clientType, params, toSignTimestamp(timestampMs));
+var generateXSPostXyw = (path6, a1Cookie, clientType = "xhs-pc-web", body = {}, timestampMs) => client.signXyw("POST", path6, a1Cookie, clientType, body, toSignTimestamp(timestampMs));
 var generateXRapParam = (api, body = {}) => xRapParam(api, body, { sdkVersion: cryptoConfig.XRAP_SDK_VERSION });
 var generateXSCommon = (cookies, b1) => {
   if (b1 !== void 0) {
@@ -71195,9 +75968,9 @@ function isVisitable(thing) {
 function removeBrackets(key) {
   return utils_default.endsWith(key, "[]") ? key.slice(0, -2) : key;
 }
-function renderKey(path5, key, dots) {
-  if (!path5) return key;
-  return path5.concat(key).map(function each(token, i) {
+function renderKey(path6, key, dots) {
+  if (!path6) return key;
+  return path6.concat(key).map(function each(token, i) {
     token = removeBrackets(token);
     return !dots && i ? "[" + token + "]" : token;
   }).join(dots ? "." : "");
@@ -71278,13 +76051,13 @@ function toFormData(obj, formData, options) {
       return currentValue;
     });
   }
-  function defaultVisitor(value, key, path5) {
+  function defaultVisitor(value, key, path6) {
     let arr = value;
     if (utils_default.isReactNative(formData) && utils_default.isReactNativeBlob(value)) {
-      formData.append(renderKey(path5, key, dots), convertValue(value));
+      formData.append(renderKey(path6, key, dots), convertValue(value));
       return false;
     }
-    if (value && !path5 && typeof value === "object") {
+    if (value && !path6 && typeof value === "object") {
       if (utils_default.endsWith(key, "{}")) {
         key = metaTokens ? key : key.slice(0, -2);
         value = stringifyWithDepthLimit(value, 1);
@@ -71303,7 +76076,7 @@ function toFormData(obj, formData, options) {
     if (isVisitable(value)) {
       return true;
     }
-    formData.append(renderKey(path5, key, dots), convertValue(value));
+    formData.append(renderKey(path6, key, dots), convertValue(value));
     return false;
   }
   const exposedHelpers = Object.assign(predicates, {
@@ -71311,17 +76084,17 @@ function toFormData(obj, formData, options) {
     convertValue,
     isVisitable
   });
-  function build(value, path5, depth = 0) {
+  function build(value, path6, depth = 0) {
     if (utils_default.isUndefined(value)) return;
     throwIfMaxDepthExceeded(depth);
     if (stack.indexOf(value) !== -1) {
-      throw new Error("Circular reference detected in " + path5.join("."));
+      throw new Error("Circular reference detected in " + path6.join("."));
     }
     stack.push(value);
     utils_default.forEach(value, function each(el, key) {
-      const result = !(utils_default.isUndefined(el) || el === null) && visitor.call(formData, el, utils_default.isString(key) ? key.trim() : key, path5, exposedHelpers);
+      const result = !(utils_default.isUndefined(el) || el === null) && visitor.call(formData, el, utils_default.isString(key) ? key.trim() : key, path6, exposedHelpers);
       if (result === true) {
-        build(el, path5 ? path5.concat(key) : [key], depth + 1);
+        build(el, path6 ? path6.concat(key) : [key], depth + 1);
       }
     });
     stack.pop();
@@ -71616,7 +76389,7 @@ var platform_default = {
 // node_modules/axios/lib/helpers/toURLEncodedForm.js
 function toURLEncodedForm(data2, options) {
   return toFormData_default(data2, new platform_default.classes.URLSearchParams(), {
-    visitor: function(value, key, path5, helpers) {
+    visitor: function(value, key, path6, helpers) {
       if (platform_default.isNode && utils_default.isBuffer(value)) {
         this.append(key, value.toString("base64"));
         return false;
@@ -71638,14 +76411,14 @@ function throwIfDepthExceeded(index) {
   }
 }
 function parsePropPath(name) {
-  const path5 = [];
+  const path6 = [];
   const pattern = /[^.[\]]+|\[([^.[\]]*)]/g;
   let match;
   while ((match = pattern.exec(name)) !== null) {
-    throwIfDepthExceeded(path5.length);
-    path5.push(match[0] === "[]" ? "" : match[1] || match[0]);
+    throwIfDepthExceeded(path6.length);
+    path6.push(match[0] === "[]" ? "" : match[1] || match[0]);
   }
-  return path5;
+  return path6;
 }
 function arrayToObject(arr) {
   const obj = {};
@@ -71678,12 +76451,12 @@ function normalizeArrays(obj) {
   return obj;
 }
 function formDataToJSON(formData) {
-  function buildPath(path5, value, target, index) {
+  function buildPath(path6, value, target, index) {
     throwIfDepthExceeded(index);
-    let name = path5[index++];
+    let name = path6[index++];
     if (name === "__proto__") return true;
     const isNumericKey = Number.isFinite(+name);
-    const isLast = index >= path5.length;
+    const isLast = index >= path6.length;
     name = !name && utils_default.isArray(target) ? target.length : name;
     if (isLast) {
       if (utils_default.hasOwnProp(target, name)) {
@@ -71697,7 +76470,7 @@ function formDataToJSON(formData) {
     if (!utils_default.hasOwnProp(target, name) || !utils_default.isObject(target[name])) {
       target[name] = [];
     }
-    const result = buildPath(path5, value, target[name], index);
+    const result = buildPath(path6, value, target[name], index);
     if (result && utils_default.isArray(target[name])) {
       target[name] = arrayToObject(target[name]);
     }
@@ -73757,9 +78530,9 @@ var http_default = isHttpAdapterSupported && function httpAdapter(config2) {
       auth = urlUsername + ":" + urlPassword;
     }
     auth && headers.delete("authorization");
-    let path5;
+    let path6;
     try {
-      path5 = buildURL(
+      path6 = buildURL(
         parsed.pathname + parsed.search,
         own3("params"),
         own3("paramsSerializer")
@@ -73781,7 +78554,7 @@ var http_default = isHttpAdapterSupported && function httpAdapter(config2) {
       http2Options = Object.assign(/* @__PURE__ */ Object.create(null), http2Options, { lookup });
     }
     const options = Object.assign(/* @__PURE__ */ Object.create(null), {
-      path: path5,
+      path: path6,
       method,
       headers: toByteStringHeaderObject(headers),
       agents: { http: httpAgent, https: httpsAgent },
@@ -74239,14 +79012,14 @@ var decodeCookieValue = (value) => {
 var cookies_default = platform_default.hasStandardBrowserEnv ? (
   // Standard browser envs support document.cookie
   {
-    write(name, value, expires, path5, domain2, secure, sameSite) {
+    write(name, value, expires, path6, domain2, secure, sameSite) {
       if (typeof document === "undefined") return;
       const cookie = [`${name}=${encodeURIComponent(value)}`];
       if (utils_default.isNumber(expires)) {
         cookie.push(`expires=${new Date(expires).toUTCString()}`);
       }
-      if (utils_default.isString(path5)) {
-        cookie.push(`path=${path5}`);
+      if (utils_default.isString(path6)) {
+        cookie.push(`path=${path6}`);
       }
       if (utils_default.isString(domain2)) {
         cookie.push(`domain=${domain2}`);
@@ -76549,18 +81322,18 @@ var MemoryCookieStore = class extends Store {
   /**
    * @internal No doc because this is an overload that supports the implementation
    */
-  findCookie(domain2, path5, key, callback) {
+  findCookie(domain2, path6, key, callback) {
     const promiseCallback = createPromiseCallback(callback);
-    if (domain2 == null || path5 == null || key == null) {
+    if (domain2 == null || path6 == null || key == null) {
       return promiseCallback.resolve(void 0);
     }
-    const result = this.idx[domain2]?.[path5]?.[key];
+    const result = this.idx[domain2]?.[path6]?.[key];
     return promiseCallback.resolve(result);
   }
   /**
    * @internal No doc because this is an overload that supports the implementation
    */
-  findCookies(domain2, path5, allowSpecialUseDomain = false, callback) {
+  findCookies(domain2, path6, allowSpecialUseDomain = false, callback) {
     if (typeof allowSpecialUseDomain === "function") {
       callback = allowSpecialUseDomain;
       allowSpecialUseDomain = true;
@@ -76571,7 +81344,7 @@ var MemoryCookieStore = class extends Store {
       return promiseCallback.resolve([]);
     }
     let pathMatcher;
-    if (!path5) {
+    if (!path6) {
       pathMatcher = function matchAll2(domainIndex) {
         for (const curPath in domainIndex) {
           const pathIndex = domainIndex[curPath];
@@ -76586,7 +81359,7 @@ var MemoryCookieStore = class extends Store {
     } else {
       pathMatcher = function matchRFC(domainIndex) {
         for (const cookiePath in domainIndex) {
-          if (pathMatch(path5, cookiePath)) {
+          if (pathMatch(path6, cookiePath)) {
             const pathIndex = domainIndex[cookiePath];
             for (const key in pathIndex) {
               const value = pathIndex[key];
@@ -76614,14 +81387,14 @@ var MemoryCookieStore = class extends Store {
    */
   putCookie(cookie, callback) {
     const promiseCallback = createPromiseCallback(callback);
-    const { domain: domain2, path: path5, key } = cookie;
-    if (domain2 == null || path5 == null || key == null) {
+    const { domain: domain2, path: path6, key } = cookie;
+    if (domain2 == null || path6 == null || key == null) {
       return promiseCallback.resolve(void 0);
     }
     const domainEntry = this.idx[domain2] ?? /* @__PURE__ */ Object.create(null);
     this.idx[domain2] = domainEntry;
-    const pathEntry = domainEntry[path5] ?? /* @__PURE__ */ Object.create(null);
-    domainEntry[path5] = pathEntry;
+    const pathEntry = domainEntry[path6] ?? /* @__PURE__ */ Object.create(null);
+    domainEntry[path6] = pathEntry;
     pathEntry[key] = cookie;
     return promiseCallback.resolve(void 0);
   }
@@ -76635,20 +81408,20 @@ var MemoryCookieStore = class extends Store {
   /**
    * @internal No doc because this is an overload that supports the implementation
    */
-  removeCookie(domain2, path5, key, callback) {
+  removeCookie(domain2, path6, key, callback) {
     const promiseCallback = createPromiseCallback(callback);
-    delete this.idx[domain2]?.[path5]?.[key];
+    delete this.idx[domain2]?.[path6]?.[key];
     return promiseCallback.resolve(void 0);
   }
   /**
    * @internal No doc because this is an overload that supports the implementation
    */
-  removeCookies(domain2, path5, callback) {
+  removeCookies(domain2, path6, callback) {
     const promiseCallback = createPromiseCallback(callback);
     const domainEntry = this.idx[domain2];
     if (domainEntry) {
-      if (path5) {
-        delete domainEntry[path5];
+      if (path6) {
+        delete domainEntry[path6];
       } else {
         delete this.idx[domain2];
       }
@@ -76674,8 +81447,8 @@ var MemoryCookieStore = class extends Store {
     domains.forEach((domain2) => {
       const domainEntry = idx[domain2] ?? {};
       const paths = Object.keys(domainEntry);
-      paths.forEach((path5) => {
-        const pathEntry = domainEntry[path5] ?? {};
+      paths.forEach((path6) => {
+        const pathEntry = domainEntry[path6] ?? {};
         const keys = Object.keys(pathEntry);
         keys.forEach((key) => {
           const keyEntry = pathEntry[key];
@@ -77548,18 +82321,18 @@ function cookieCompare(a, b) {
   cmp = (a.creationIndex || 0) - (b.creationIndex || 0);
   return cmp;
 }
-function defaultPath(path5) {
-  if (!path5 || path5.slice(0, 1) !== "/") {
+function defaultPath(path6) {
+  if (!path6 || path6.slice(0, 1) !== "/") {
     return "/";
   }
-  if (path5 === "/") {
-    return path5;
+  if (path6 === "/") {
+    return path6;
   }
-  const rightSlash = path5.lastIndexOf("/");
+  const rightSlash = path6.lastIndexOf("/");
   if (rightSlash === 0) {
     return "/";
   }
-  return path5.slice(0, rightSlash);
+  return path6.slice(0, rightSlash);
 }
 var IP_REGEX_LOWERCASE = /(?:^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}$)|(?:^(?:(?:[a-f\d]{1,4}:){7}(?:[a-f\d]{1,4}|:)|(?:[a-f\d]{1,4}:){6}(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|:[a-f\d]{1,4}|:)|(?:[a-f\d]{1,4}:){5}(?::(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,2}|:)|(?:[a-f\d]{1,4}:){4}(?:(?::[a-f\d]{1,4}){0,1}:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,3}|:)|(?:[a-f\d]{1,4}:){3}(?:(?::[a-f\d]{1,4}){0,2}:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,4}|:)|(?:[a-f\d]{1,4}:){2}(?:(?::[a-f\d]{1,4}){0,3}:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,5}|:)|(?:[a-f\d]{1,4}:){1}(?:(?::[a-f\d]{1,4}){0,4}:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,6}|:)|(?::(?:(?::[a-f\d]{1,4}){0,5}:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)){3}|(?::[a-f\d]{1,4}){1,7}|:)))$)/;
 function domainMatch(domain2, cookieDomain, canonicalize) {
@@ -77993,7 +82766,7 @@ var CookieJar = class _CookieJar {
       return promiseCallback.reject(parameterError);
     }
     const host = canonicalDomain(context.hostname);
-    const path5 = context.pathname || "/";
+    const path6 = context.pathname || "/";
     const potentiallyTrustworthy = isPotentiallyTrustworthy(
       url3,
       this.allowSecureOnLocal
@@ -78024,7 +82797,7 @@ var CookieJar = class _CookieJar {
           return false;
         }
       }
-      if (!allPaths && typeof c.path === "string" && !pathMatch(path5, c.path)) {
+      if (!allPaths && typeof c.path === "string" && !pathMatch(path6, c.path)) {
         return false;
       }
       if (c.secure && !potentiallyTrustworthy) {
@@ -78056,7 +82829,7 @@ var CookieJar = class _CookieJar {
     }
     store.findCookies(
       host,
-      allPaths ? null : path5,
+      allPaths ? null : path6,
       this.allowSpecialUseDomain,
       (err, cookies) => {
         if (err) {
@@ -79331,17 +84104,17 @@ var bilibiliRegistry = {
   bvToAv,
   emojiList: emojiList$4
 };
-var appRequest = (path5, params = {}, guestCookie2 = false) => {
+var appRequest = (path6, params = {}, guestCookie2 = false) => {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== void 0) query.set(key, String(value));
   return {
     method: "GET",
-    url: "https://aweme.snssdk.com" + path5 + (query.size ? "?" + query.toString() : ""),
+    url: "https://aweme.snssdk.com" + path6 + (query.size ? "?" + query.toString() : ""),
     extra: { guestCookie: guestCookie2 }
   };
 };
-var anonymousAppRequest = (path5, params = {}) => ({
-  ...appRequest(path5, params),
+var anonymousAppRequest = (path6, params = {}) => ({
+  ...appRequest(path6, params),
   headers: {
     "User-Agent": DEFAULT_UA2,
     Accept: "application/json"
@@ -85817,7 +90590,7 @@ var appGuestSessionFor = (options) => {
     session
   });
   if (!options.session) persisted.set(key, new WeakRef(session));
-  for (const [path5, value] of persisted) if (!value.deref()) persisted.delete(path5);
+  for (const [path6, value] of persisted) if (!value.deref()) persisted.delete(path6);
   return session;
 };
 var AppGuestSession = class {
@@ -87235,7 +92008,7 @@ var TicketGuard = class {
   * @param path 请求路径，不含 query
   * @param timestamp 秒级时间戳，默认取当前
   */
-  headers(path5, timestamp = Math.floor(Date.now() / 1e3)) {
+  headers(path6, timestamp = Math.floor(Date.now() / 1e3)) {
     const base = {
       "bd-ticket-guard-version": GUARD_VERSION,
       "bd-ticket-guard-iteration-version": ITERATION_VERSION,
@@ -87243,7 +92016,7 @@ var TicketGuard = class {
     };
     const state = this.state;
     if (!state) return base;
-    const signed = `ticket=${state.ticket}&path=${path5}&timestamp=${timestamp}`;
+    const signed = `ticket=${state.ticket}&path=${path6}&timestamp=${timestamp}`;
     const clientData = compactJson({
       ts_sign: state.tsSign,
       req_content: REQ_CONTENT,
@@ -87353,7 +92126,7 @@ var DouyinPassportClient = class {
   * @param path 接口路径，如 `/passport/web/get_qrcode/`
   * @param params 业务参数，并入 query
   */
-  async request(path5, params = {}) {
+  async request(path6, params = {}) {
     const common = makeCommonParams(params);
     const { sign, qs } = makeSignAndQs(common, {});
     const query = {
@@ -87364,7 +92137,7 @@ var DouyinPassportClient = class {
     const msToken2 = this.cookies.get("msToken");
     if (msToken2) query.msToken = msToken2;
     const queryString = serializeQuery(query);
-    const url3 = `https://${LOGIN_HOST}${path5}?${queryString}&a_bogus=${encodeURIComponent(aBogus2(queryString, PASSPORT_USER_AGENT))}`;
+    const url3 = `https://${LOGIN_HOST}${path6}?${queryString}&a_bogus=${encodeURIComponent(aBogus2(queryString, PASSPORT_USER_AGENT))}`;
     return this.send({
       method: "GET",
       url: url3,
@@ -87372,11 +92145,11 @@ var DouyinPassportClient = class {
         Accept: "application/json, text/javascript",
         "Content-Type": "application/x-www-form-urlencoded",
         Referer: `https://${WEB_HOST}/`,
-        "x-tt-passport-aid-sign": makeAidSign(path5),
+        "x-tt-passport-aid-sign": makeAidSign(path6),
         "x-tt-passport-csrf-token": this.csrfToken,
         "x-tt-passport-verify-portrait": deriveVerifyPortrait(this.cookies),
         "x-tt-passport-trace-id": String(common.biz_trace_id),
-        ...this.ticketGuard.headers(path5),
+        ...this.ticketGuard.headers(path6),
         ...CLIENT_HINTS
       }
     });
@@ -87387,20 +92160,20 @@ var DouyinPassportClient = class {
   * @param params 业务参数，进 body
   * @param bizTraceId 业务追踪 ID，同一次验证流程内保持一致
   */
-  async liteRequest(path5, params, bizTraceId) {
+  async liteRequest(path6, params, bizTraceId) {
     return this.send({
       method: "POST",
-      url: `https://${WEB_HOST}${path5}?${serializeQuery(makeLiteParams(bizTraceId))}`,
+      url: `https://${WEB_HOST}${path6}?${serializeQuery(makeLiteParams(bizTraceId))}`,
       headers: {
         Accept: "application/json, text/javascript",
         "Content-Type": "application/x-www-form-urlencoded",
         Origin: `https://${WEB_HOST}`,
         Referer: `https://${WEB_HOST}/`,
-        "x-tt-passport-aid-sign": makeAidSign(path5),
+        "x-tt-passport-aid-sign": makeAidSign(path6),
         "x-tt-passport-csrf-token": this.csrfToken,
         "x-tt-passport-verify-portrait": deriveVerifyPortrait(this.cookies),
         "x-tt-passport-trace-id": bizTraceId,
-        ...this.ticketGuard.headers(path5),
+        ...this.ticketGuard.headers(path6),
         ...CLIENT_HINTS
       },
       data: serializeQuery(params)
@@ -88059,9 +92832,9 @@ var errorOf$2 = (kind, code, message, raw) => ({
   retryable: false,
   ...raw === void 0 ? {} : { raw }
 });
-var pick$2 = (body, ...path5) => {
+var pick$2 = (body, ...path6) => {
   let node2 = body;
-  for (const key of path5) {
+  for (const key of path6) {
     if (node2 === null || typeof node2 !== "object") return void 0;
     node2 = node2[key];
   }
@@ -89344,9 +94117,9 @@ var strData$1 = (ctx, key) => {
 };
 var str = (value) => typeof value === "string" ? value : "";
 var form = (obj) => Object.entries(obj).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-var pick$1 = (body, ...path5) => {
+var pick$1 = (body, ...path6) => {
   let node2 = body;
-  for (const key of path5) {
+  for (const key of path6) {
     if (node2 === null || typeof node2 !== "object") return void 0;
     node2 = node2[key];
   }
@@ -89380,11 +94153,11 @@ var loginCookie = (did, userCookie) => {
   if (!userKeys.has("clientid")) extras.push("clientid=3");
   return extras.length === 0 ? base : `${base}; ${extras.join("; ")}`;
 };
-var sendForm = async (ctx, path5, body, cookie) => {
+var sendForm = async (ctx, path6, body, cookie) => {
   const headers = new AmagiHeaders().set("content-type", "application/x-www-form-urlencoded").set("origin", "https://www.kuaishou.com").set("referer", "https://www.kuaishou.com/").set("cookie", cookie);
   const spec = {
     method: "POST",
-    url: LOGIN_ORIGIN + path5,
+    url: LOGIN_ORIGIN + path6,
     headers: headers.toJSON(),
     body: form(body)
   };
@@ -89503,7 +94276,7 @@ var kuaishouQrcodeStrategy = {
     const stage = strData$1(ctx, CTX_STAGE) === "accept" ? "accept" : "scan";
     const cookie = loginCookie(did, ctx.cookie);
     const expired = ctx.qrcode !== void 0 && Date.now() >= ctx.qrcode.expiresAt;
-    const path5 = stage === "scan" ? SCAN_PATH : ACCEPT_PATH;
+    const path6 = stage === "scan" ? SCAN_PATH : ACCEPT_PATH;
     const body = stage === "scan" ? {
       qrLoginToken: token,
       qrLoginSignature: signature
@@ -89514,7 +94287,7 @@ var kuaishouQrcodeStrategy = {
     };
     let res;
     try {
-      res = await sendForm(ctx, path5, body, cookie);
+      res = await sendForm(ctx, path6, body, cookie);
     } catch (cause) {
       return {
         ok: false,
@@ -89994,9 +94767,9 @@ var toCaptchaChallenge = (risk) => ({
     ...risk.result === void 0 ? {} : { result: risk.result }
   }
 });
-var pick2 = (body, ...path5) => {
+var pick2 = (body, ...path6) => {
   let node2 = body;
-  for (const key of path5) {
+  for (const key of path6) {
     if (node2 === null || typeof node2 !== "object") return void 0;
     node2 = node2[key];
   }
@@ -90438,8 +95211,8 @@ var xiaohongshuSign = class {
   * @param params - 查询参数对象
   * @returns X-S签名
   */
-  static generateXSGet(path5, a1Cookie, clientType = "xhs-pc-web", params = {}) {
-    return this.client.signXsGet(path5, a1Cookie, clientType, params);
+  static generateXSGet(path6, a1Cookie, clientType = "xhs-pc-web", params = {}) {
+    return this.client.signXsGet(path6, a1Cookie, clientType, params);
   }
   /**
   * 生成POST请求的X-S签名
@@ -90449,8 +95222,8 @@ var xiaohongshuSign = class {
   * @param body - 请求体对象
   * @returns X-S签名
   */
-  static generateXSPost(path5, a1Cookie, clientType = "xhs-pc-web", body = {}) {
-    return this.client.signXsPost(path5, a1Cookie, clientType, body);
+  static generateXSPost(path6, a1Cookie, clientType = "xhs-pc-web", body = {}) {
+    return this.client.signXsPost(path6, a1Cookie, clientType, body);
   }
   /**
   * 生成X-S-Common参数
@@ -90516,7 +95289,7 @@ var createLoginSession = (strategy, options = {}) => {
   const bus = options.bus;
   let ctx = options.initialCtx ?? strategy.deserialize("");
   let currentState;
-  let started = false;
+  let started = options.started === true;
   let finished = false;
   let pendingChallenge;
   let lastIntervalMs = DEFAULT_MIN_INTERVAL_MS;
@@ -175600,14 +180373,14 @@ var buildOpenApiSpec = (options = {}) => {
   const paths = {};
   const endpointSchemas = {};
   for (const platform of PLATFORMS2) for (const [short, def] of Object.entries(REGISTRIES[platform])) {
-    const path5 = `/api/${platform}${def.route}`;
-    if (paths[path5]) throw new Error(`\u8DEF\u5F84\u91CD\u590D\uFF1A${path5}\uFF08${def.name} \u4E0E\u5DF2\u6709\u6761\u76EE\u649E\u8F66\uFF09`);
+    const path6 = `/api/${platform}${def.route}`;
+    if (paths[path6]) throw new Error(`\u8DEF\u5F84\u91CD\u590D\uFF1A${path6}\uFF08${def.name} \u4E0E\u5DF2\u6709\u6761\u76EE\u649E\u8F66\uFF09`);
     if (!def.doc?.summary) throw new Error(`${def.name} \u7F3A doc.summary \u2014\u2014 \u89C1 test/contracts/endpoint-doc.test.ts`);
     const operationId = `${platform}_${short}`;
     const dataSchema = responseSchemas.byEndpoint[operationId];
     if (dataSchema) endpointSchemas[operationId] = dataSchema;
     const responses = responsesOf(dataSchema ? { $ref: `#/components/schemas/${operationId}` } : void 0);
-    paths[path5] = { get: {
+    paths[path6] = { get: {
       operationId,
       tags: [platform],
       summary: def.doc.summary,
@@ -175910,6 +180683,7 @@ var createLegacyClient = (options = {}) => {
       const current = makeSessionCtx(platform, restored.cookie);
       return createLoginSession(strategy, {
         bus,
+        started: true,
         initialCtx: {
           ...restored,
           send: current.send,
@@ -177296,6 +182070,7 @@ var API = class {
   }
 };
 var kuaishouApiUrls = new API();
+var createAmagiClient = createLegacyClient;
 var tools = {
   douyin: {
     sign: douyinSign2,
@@ -177382,10 +182157,56 @@ function requireFetcher(fetchers, platform) {
     const env = `HARVEST_${platform.toUpperCase()}_COOKIE`;
     throw new HarvestError(
       EXIT.AUTH,
-      `\u7F3A\u5C11 ${platform} cookie\uFF1A\u8BBE\u7F6E ${env}\uFF0C\u6216\u5199\u8FDB ~/.config/harvest/cookies.json \u7684 "${platform}" \u5B57\u6BB5`
+      `\u7F3A\u5C11 ${platform} cookie\uFF1A${nextActionFor(platform)}\uFF1B\u6216\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF ${env}\uFF1B\u6216\u5199\u8FDB ${configPath()} \u7684 "${platform}" \u5B57\u6BB5`
     );
   }
   return f;
+}
+function makeAmagiClient(cookies = {}) {
+  return createAmagiClient({
+    cookies: { douyin: cookies.douyin || "", bilibili: cookies.bilibili || "", xiaohongshu: cookies.xiaohongshu || "" },
+    request: requestConfig()
+  });
+}
+var XHS_ME_URL = "https://edith.xiaohongshu.com/api/sns/web/v2/user/me";
+async function checkCookieLive(platform, cookie) {
+  try {
+    if (platform === "bilibili") {
+      const fetcher = makeFetchers({ bilibili: cookie }).bilibili;
+      const r = await fetcher.fetchLoginStatus();
+      if (r?.success) {
+        if (r.data?.isLogin === true || r.data?.data?.isLogin === true) return { ok: true };
+        return { ok: false, kind: "auth", message: "B \u7AD9\u8D26\u53F7\u672A\u767B\u5F55\uFF08isLogin=false\uFF09" };
+      }
+      return { ok: false, kind: r?.error?.kind ?? "unknown", message: r?.error?.message ?? r?.message ?? "B \u7AD9\u767B\u5F55\u6001\u67E5\u8BE2\u5931\u8D25" };
+    }
+    if (platform === "douyin") {
+      const r = await checkDouyinLoginState(cookie, { requestConfig: requestConfig(), force: true });
+      if (r?.state === "login") return { ok: true };
+      if (r?.state === "unknown") return { ok: false, kind: "unknown", message: "\u65E0\u6CD5\u786E\u8BA4\u6296\u97F3\u767B\u5F55\u6001\uFF08\u63A2\u6D4B\u5931\u8D25\uFF09" };
+      if (r?.state === "expired") {
+        return { ok: false, kind: "auth", message: `\u6296\u97F3\u767B\u5F55\u6001\u5DF2\u8FC7\u671F${r.errorCode ? `\uFF08${r.errorCode}\uFF09` : ""}${r.description ? `: ${r.description}` : ""}` };
+      }
+      if (r?.state === "guest") return { ok: false, kind: "auth", message: "\u6296\u97F3\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" };
+      return { ok: false, kind: "auth", message: "\u6296\u97F3 cookie \u4E0D\u53EF\u7528" };
+    }
+    if (platform === "xiaohongshu") {
+      const client2 = makeAmagiClient({ xiaohongshu: cookie });
+      const res = await client2.xiaohongshu.request.get(XHS_ME_URL);
+      const body = res?.data;
+      const data2 = body?.data;
+      if (body?.success !== false && data2?.guest === false && (data2?.user_id || data2?.userId)) return { ok: true };
+      return { ok: false, kind: "auth", message: data2?.guest ? "\u5C0F\u7EA2\u4E66\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" : body?.msg || "\u5C0F\u7EA2\u4E66\u672A\u767B\u5F55" };
+    }
+    return { ok: false, kind: "unknown", message: `\u4E0D\u652F\u6301\u7684\u5E73\u53F0: ${platform}` };
+  } catch (err) {
+    const envelopeError = err?.response?.data?.error;
+    return {
+      ok: false,
+      kind: envelopeError?.kind ?? err?.kind ?? "",
+      message: envelopeError?.message ?? err?.message ?? String(err)
+    };
+  }
 }
 
 // src/core.mjs
@@ -177415,32 +182236,34 @@ function parseLink(input2) {
     return null;
   }
   const host = u.hostname.toLowerCase();
-  const path5 = u.pathname;
+  const path6 = u.pathname;
   if (/(^|\.)douyin(text)?\.com$|(^|\.)iesdouyin\.com$/.test(host)) {
-    const m = path5.match(/\/(?:video|note|slides|share\/video|share\/note|share\/slides)\/(\d+)/);
+    const m = path6.match(/\/(?:video|note|slides|share\/video|share\/note|share\/slides)\/(\d+)/);
     let id = m?.[1] ?? null;
     const modalId = u.searchParams.get("modal_id");
     if (!id && modalId && /^\d+$/.test(modalId)) id = modalId;
     if (!id) return { platform: "douyin", shortUrl: u.href, id: null };
-    return { platform: "douyin", id, kind: path5.includes("note") ? "note" : path5.includes("slides") ? "slides" : "video" };
+    return { platform: "douyin", id, kind: path6.includes("note") ? "note" : path6.includes("slides") ? "slides" : "video" };
   }
   if (/bilibili\.com$|(^|\.)bilibili\.com$/.test(host)) {
-    const bv = path5.match(/BV[0-9A-Za-z]{10}/) || u.searchParams.get("bvid")?.match(/BV[0-9A-Za-z]{10}/);
+    const bv = path6.match(/BV[0-9A-Za-z]{10}/) || u.searchParams.get("bvid")?.match(/BV[0-9A-Za-z]{10}/);
     if (bv) {
       const bvid = Array.isArray(bv) ? bv[0] : bv;
       const page = Number(u.searchParams.get("p") || 1);
       return { platform: "bilibili", id: bvid, bvid, page: Number.isFinite(page) && page > 0 ? page : 1 };
     }
-    const av = path5.match(/\/av(\d+)/) || u.searchParams.get("aid")?.match(/^(\d+)$/);
+    const av = path6.match(/\/av(\d+)/) || u.searchParams.get("aid")?.match(/^(\d+)$/);
     if (av) {
       const aid = Array.isArray(av) ? av[1] : av;
       const page = Number(u.searchParams.get("p") || 1);
       return { platform: "bilibili", id: aid, aid: Number(aid), page: Number.isFinite(page) && page > 0 ? page : 1 };
     }
+    const opus = path6.match(/\/opus\/(\d+)/);
+    if (opus) return { platform: "bilibili", id: opus[1], opusId: opus[1], kind: "opus" };
     return null;
   }
   if (/xiaohongshu\.com$|(^|\.)xiaohongshu\.com$/.test(host)) {
-    const m = path5.match(/\/(?:explore|discovery\/item|note)\/([0-9a-fA-F]{24})/);
+    const m = path6.match(/\/(?:explore|discovery\/item|note)\/([0-9a-fA-F]{24})/);
     const id = m?.[1] ?? u.searchParams.get("noteId");
     if (!id) return { platform: "xiaohongshu", shortUrl: u.href, id: null };
     const xsecToken = u.searchParams.get("xsec_token") || void 0;
@@ -177670,7 +182493,8 @@ function normalizeWork(a) {
     size: a.video.play_addr.data_size ?? null,
     width: a.video.width ?? null,
     height: a.video.height ?? null,
-    duration: a.video.duration ?? null
+    // 抖音接口给的是毫秒；统一成秒（文档/schema 的 duration 单位是秒）
+    duration: a.video.duration != null ? Math.round(a.video.duration) / 1e3 : null
   } : null;
   const music = a.music?.play_url?.url_list?.[0] ?? null;
   return {
@@ -177733,7 +182557,9 @@ var bilibili_exports = {};
 __export(bilibili_exports, {
   QUALITY_LABELS: () => QUALITY_LABELS,
   fetchComments: () => fetchComments2,
+  normalizeOpus: () => normalizeOpus,
   normalizeVideo: () => normalizeVideo,
+  opusArticlePics: () => opusArticlePics,
   pickStream: () => pickStream,
   probe: () => probe2
 });
@@ -177829,7 +182655,40 @@ function normalizeVideo(vd, page, stream4) {
     comments: null
   };
 }
+function normalizeOpus(item) {
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9 opus \u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const major = item.modules?.module_dynamic?.major ?? {};
+  const opus = major.opus;
+  if (!opus) {
+    throw new HarvestError(EXIT.UNSUPPORTED, `B\u7AD9 opus \u6682\u4E0D\u652F\u6301\u8BE5\u5F62\u6001\uFF08major.type=${major.type ?? "unknown"}\uFF09\uFF0C\u76EE\u524D\u53EA\u652F\u6301\u56FE\u6587 opus`);
+  }
+  const author = item.modules?.module_author ?? {};
+  const stat = item.modules?.module_stat ?? {};
+  const images = (opus.pics ?? []).filter((p) => p?.url).map((p, index) => ({
+    index,
+    kind: p.live_url ? "live" : "image",
+    url: p.url,
+    liveVideo: p.live_url || null
+  }));
+  return {
+    platform: "bilibili",
+    type: "opus",
+    id: String(item.id_str ?? ""),
+    title: (opus.title ?? "").trim() || String(opus.summary?.text ?? "").trim().split("\n")[0].slice(0, 80),
+    author: { name: author.name ?? "", id: author.mid != null ? String(author.mid) : null },
+    stats: {
+      like: stat.like?.count ?? 0,
+      comment: stat.comment?.count ?? 0,
+      share: stat.forward?.count ?? 0,
+      collect: stat.favorite?.count ?? 0
+    },
+    video: null,
+    images,
+    comments: null
+  };
+}
 async function probe2(fetcher, target, opts = {}) {
+  if (target.opusId) return probeOpus(fetcher, target, opts);
   let bvid = target.bvid;
   if (!bvid && target.aid) {
     const conv = await fetcher.convertAvToBv({ aid: target.aid });
@@ -177853,8 +182712,52 @@ async function probe2(fetcher, target, opts = {}) {
   }
   return data2;
 }
+function opusArticlePics(article) {
+  const paras = article?.opus?.content?.paragraphs ?? [];
+  const pics = [];
+  for (const para of paras) {
+    for (const pic of para?.pic?.pics ?? []) if (pic?.url) pics.push(pic);
+  }
+  return pics;
+}
+async function probeOpus(fetcher, target, opts = {}) {
+  const r = await fetcher.fetchDynamicDetail({ dynamic_id: String(target.opusId) });
+  if (!r.success) throw failFrom(r, "bilibili");
+  const d = r.data?.data ?? r.data;
+  const item = d?.item;
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9\u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
+  const data2 = normalizeOpus(item);
+  if (!data2.id) data2.id = String(target.opusId);
+  if (item.type === "DYNAMIC_TYPE_ARTICLE" && item.basic?.rid_str != null) {
+    try {
+      const ar = await fetcher.fetchArticleContent({ id: String(item.basic.rid_str) });
+      if (ar.success) {
+        const article = ar.data?.data ?? ar.data;
+        for (const pic of opusArticlePics(article)) {
+          const url3 = String(pic.url).replace(/^http:\/\//i, "https://");
+          if (data2.images.some((im) => im.url === url3)) continue;
+          data2.images.push({
+            index: data2.images.length,
+            kind: pic.live_url ? "live" : "image",
+            url: url3,
+            liveVideo: pic.live_url || null
+          });
+        }
+      }
+    } catch {
+    }
+  }
+  if (!data2.images.length) throw new HarvestError(EXIT.UNSUPPORTED, "\u8FD9\u6761 B\u7AD9 opus \u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u56FE\u7247\uFF08\u7EAF\u6587\u5B57\u52A8\u6001\u6682\u4E0D\u652F\u6301\uFF09");
+  if (opts.comments > 0) {
+    const basic = item.basic ?? {};
+    const oid = String(basic.comment_id_str ?? item.id_str ?? target.opusId);
+    const commentType = Number(basic.comment_type ?? 17);
+    data2.comments = await fetchComments2(fetcher, oid, { ...opts, commentType });
+  }
+  return data2;
+}
 async function fetchComments2(fetcher, oid, opts = {}) {
-  const r = await fetcher.fetchComments({ oid, type: 1, number: opts.comments ?? 20 });
+  const r = await fetcher.fetchComments({ oid, type: opts.commentType ?? 1, number: opts.comments ?? 20 });
   if (!r.success) throw failFrom(r, "bilibili");
   const raw = r.data?.data?.replies ?? r.data?.replies ?? [];
   return raw.map((c, i) => ({
@@ -178070,6 +182973,14 @@ async function fetch2(input2, opts = {}, cookies = {}) {
   return { probe: data2, dir, files };
 }
 
+// src/login.mjs
+var import_qrcode = __toESM(require_lib3(), 1);
+import fs5 from "node:fs";
+import os2 from "node:os";
+import path5 from "node:path";
+import { spawn } from "node:child_process";
+import readline from "node:readline/promises";
+
 // src/out.mjs
 function printJson(obj) {
   process.stdout.write(`${JSON.stringify(obj, null, 2)}
@@ -178116,14 +183027,576 @@ function humanFetch(result) {
   return lines.join("\n");
 }
 
+// src/login.mjs
+var PLATFORM_LABEL = { douyin: "\u6296\u97F3", bilibili: "B\u7AD9", xiaohongshu: "\u5C0F\u7EA2\u4E66" };
+function assertPlatform(platform, cmd) {
+  if (!PLATFORMS.includes(platform)) {
+    throw new HarvestError(EXIT.ERROR, `\u4E0D\u652F\u6301\u7684\u5E73\u53F0: ${platform ?? "(\u7F3A\u5931)"}\uFF08\u53EF\u9009 ${PLATFORMS.join(" / ")}\uFF0C\u7528\u6CD5: harvest ${cmd} <platform>\uFF09`);
+  }
+}
+async function renderQr(platform, content) {
+  const terminalQr = await import_qrcode.default.toString(content, { type: "terminal", small: true });
+  const pngPath = path5.join(os2.tmpdir(), `harvest-qr-${platform}-${process.pid}.png`);
+  const png = await import_qrcode.default.toBuffer(content, { type: "png", width: 480, margin: 2 });
+  fs5.writeFileSync(pngPath, png);
+  return { terminalQr, pngPath };
+}
+function openFile(file2) {
+  try {
+    if (process.platform === "win32") {
+      spawn("cmd", ["/c", "start", "", file2], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("open", [file2], { detached: true, stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [file2], { detached: true, stdio: "ignore" }).unref();
+    }
+  } catch {
+  }
+}
+function sanitizeChallenge(challenge, platform) {
+  if (!challenge || typeof challenge !== "object") return null;
+  if (challenge.kind === "sms") {
+    return {
+      kind: "sms",
+      maskedMobile: challenge.maskedMobile || "",
+      availableWays: challenge.availableWays || [],
+      instructions: `\u6296\u97F3\u9700\u8981\u77ED\u4FE1\u4E8C\u6B21\u9A8C\u8BC1\uFF1A\u9A8C\u8BC1\u7801\u4F1A\u53D1\u9001\u5230\u624B\u673A ${challenge.maskedMobile || "\uFF08\u7ED1\u5B9A\u624B\u673A\u53F7\uFF09"}\uFF0C\u8BF7\u7528\u6237\u628A 6 \u4F4D\u9A8C\u8BC1\u7801\u53D1\u56DE\u6765\uFF0C\u7136\u540E\u8FD0\u884C: harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json`
+    };
+  }
+  if (challenge.kind === "captcha") {
+    return {
+      kind: "captcha",
+      imageUrl: challenge.imageUrl || null,
+      instructions: `\u5C0F\u7EA2\u4E66\u89E6\u53D1\u5B89\u5168\u9A8C\u8BC1\uFF1A\u8BF7\u7528\u6237\u5728\u6D4F\u89C8\u5668/App \u5B8C\u6210\u9A8C\u8BC1\uFF08\u53EF\u628A imageUrl \u53D1\u7ED9\u7528\u6237\uFF09\uFF0C\u5B8C\u6210\u540E\u8FD0\u884C: harvest login answer ${platform} --json`
+    };
+  }
+  return { kind: challenge.kind || "unknown", instructions: `\u9700\u8981\u5728\u5B98\u65B9 App/\u9875\u9762\u5B8C\u6210\u4E8C\u6B21\u9A8C\u8BC1\u540E\u8FD0\u884C: harvest login answer ${platform} --json` };
+}
+function extractCredentialCookie(state) {
+  const cookie = state?.credential?.cookie;
+  return typeof cookie === "string" && cookie ? cookie : "";
+}
+async function sendSmsCode(challenge) {
+  let r;
+  try {
+    r = await challenge.sendCode();
+  } catch (err2) {
+    return { ok: false, error: { kind: "unknown", code: "SMS_SEND_FAILED", message: err2?.message ?? String(err2) } };
+  }
+  if (r?.ok) return { ok: true, retryAfterSec: Number.isFinite(r.retryAfterSec) ? r.retryAfterSec : null };
+  const err = r?.error ?? {};
+  return {
+    ok: false,
+    error: { kind: err.kind ?? "unknown", code: err.code ?? "SMS_SEND_FAILED", message: err.message || "\u53D1\u9001\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5931\u8D25" }
+  };
+}
+async function ensureSmsSent(meta3, state) {
+  const challenge = state?.challenge;
+  if (state?.phase !== "challenge" || challenge?.kind !== "sms") return null;
+  if (meta3.smsSent) return { attempted: false, sent: true, alreadySent: true, retryAfterSec: meta3.smsRetryAfterSec ?? null };
+  const r = await sendSmsCode(challenge);
+  if (!r.ok) return { attempted: true, sent: false, error: r.error };
+  meta3.smsSent = true;
+  meta3.smsRetryAfterSec = r.retryAfterSec;
+  meta3.smsSentAt = Date.now();
+  return { attempted: true, sent: true, retryAfterSec: r.retryAfterSec };
+}
+function smsPayload(platform, r) {
+  if (!r?.sent) return null;
+  const out = { sent: true, resendCommand: `harvest login answer ${platform} --resend --json` };
+  if (r.alreadySent) out.alreadySent = true;
+  if (r.resent) out.resent = true;
+  if (r.retryAfterSec != null) out.retryAfterSec = r.retryAfterSec;
+  return out;
+}
+async function finalizeLogin(platform, cookie, { noLive = false } = {}) {
+  if (!cookie) throw new HarvestError(EXIT.AUTH, `${platform} \u767B\u5F55\u6210\u529F\u4F46\u672A\u62FF\u5230 cookie`);
+  const file2 = writeCookies({ [platform]: cookie });
+  clearLoginPending(platform);
+  const fields = validateCookieFields(platform, cookie);
+  let live = null;
+  if (!noLive) live = await checkCookieLive(platform, cookie);
+  const warnings = [];
+  const ok = noLive || Boolean(live?.ok);
+  return {
+    ok,
+    platform,
+    phase: "success",
+    saved: true,
+    exitCode: ok ? EXIT.OK : EXIT.AUTH,
+    configPath: file2,
+    fields,
+    live,
+    warnings,
+    next: ok ? { note: noLive ? "cookie \u5DF2\u4FDD\u5B58\uFF08\u672A\u505A live \u6821\u9A8C\uFF09\uFF0C\u53EF\u4EE5\u91CD\u8BD5\u4E4B\u524D\u7684 probe / fetch \u547D\u4EE4" : "cookie \u5DF2\u4FDD\u5B58\u5E76\u901A\u8FC7\u767B\u5F55\u6001\u6821\u9A8C\uFF0C\u53EF\u4EE5\u91CD\u8BD5\u4E4B\u524D\u7684 probe / fetch \u547D\u4EE4" } : {
+      note: `cookie \u5DF2\u4FDD\u5B58\u4F46\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7: ${[live?.kind, live?.message].filter(Boolean).join(" ") || "\u672A\u77E5\u539F\u56E0"}\uFF1B\u5EFA\u8BAE\u91CD\u65B0\u626B\u7801\u6216\u6539\u7528 harvest cookie set ${platform}`,
+      command: `harvest login ${platform}`
+    }
+  };
+}
+async function startLogin(platform, flags = {}) {
+  assertPlatform(platform, "login");
+  const existing = loadCookies({ kkkConfig: flags.kkkConfig });
+  const client2 = makeAmagiClient(existing);
+  const session = client2[platform].login.qrcode();
+  let started;
+  try {
+    started = await session.start();
+  } catch (err) {
+    throw new HarvestError(EXIT.AUTH, `${platform} \u83B7\u53D6\u767B\u5F55\u4E8C\u7EF4\u7801\u5931\u8D25: ${err?.message ?? err}\uFF08\u68C0\u67E5\u7F51\u7EDC/HARVEST_PROXY\uFF0C\u6216\u6539\u7528 harvest cookie set ${platform}\uFF09`);
+  }
+  if (!started?.ok) {
+    const err = started?.error ?? {};
+    const kind = err.kind ?? "unknown";
+    const msg = err.message || "\u83B7\u53D6\u4E8C\u7EF4\u7801\u5931\u8D25";
+    const code = kind === "risk" || kind === "captcha" ? EXIT.RISK : EXIT.AUTH;
+    throw new HarvestError(code, `${platform} \u83B7\u53D6\u767B\u5F55\u4E8C\u7EF4\u7801\u5931\u8D25: ${msg}\uFF08\u68C0\u67E5\u7F51\u7EDC/HARVEST_PROXY\uFF0C\u6216\u6539\u7528 harvest cookie set ${platform}\uFF09`);
+  }
+  const qr = started.state.qrcode;
+  const { terminalQr, pngPath } = await renderQr(platform, qr.content);
+  const expiresAt = qr.expiresAt ?? Date.now() + (qr.expiresInSec || 120) * 1e3;
+  const blob = session.serialize();
+  saveLoginPending(platform, {
+    platform,
+    blob,
+    pngPath,
+    qrContent: qr.content,
+    expiresAt,
+    createdAt: Date.now()
+  });
+  if (flags.open) openFile(pngPath);
+  const expiresInSec = Math.max(0, Math.round((expiresAt - Date.now()) / 1e3));
+  return {
+    ok: true,
+    platform,
+    phase: "pending",
+    qr: { content: qr.content, expiresInSec, expiresAt: new Date(expiresAt).toISOString() },
+    pngPath,
+    terminalQr,
+    next: {
+      command: `harvest login poll ${platform} --json`,
+      note: `\u628A\u4E8C\u7EF4\u7801\u5C55\u793A\u7ED9\u7528\u6237\uFF08${PLATFORM_LABEL[platform]} App \u626B\u7801\u5E76\u786E\u8BA4\uFF1B\u6709\u6548\u671F\u7EA6 ${expiresInSec} \u79D2\uFF09\uFF0C\u4E4B\u540E\u8FD0\u884C poll \u67E5\u770B\u72B6\u6001`
+    }
+  };
+}
+function updatePending(meta3, blob) {
+  saveLoginPending(meta3.platform, { ...meta3, blob });
+}
+async function handleState(meta3, session, state, flags) {
+  const platform = meta3.platform;
+  const phase = state?.phase ?? "failed";
+  if (phase === "success") {
+    const cookie = extractCredentialCookie(state);
+    const out = await finalizeLogin(platform, cookie, { noLive: flags.noLive });
+    return out;
+  }
+  if (phase === "pending" || phase === "scanned") {
+    if (phase === "scanned") meta3.engaged = true;
+    updatePending(meta3, session.serialize());
+    const expiresInSec = Math.max(0, Math.round((meta3.expiresAt - Date.now()) / 1e3));
+    return {
+      ok: true,
+      platform,
+      phase,
+      qr: { content: meta3.qrContent, expiresInSec, expiresAt: new Date(meta3.expiresAt).toISOString() },
+      pngPath: meta3.pngPath,
+      next: {
+        command: `harvest login poll ${platform} --json`,
+        note: phase === "scanned" ? "\u5DF2\u626B\u7801\uFF0C\u8BF7\u5728\u624B\u673A\u4E0A\u786E\u8BA4\u6388\u6743\u540E\u518D\u6B21 poll" : "\u5C1A\u672A\u626B\u7801\uFF1A\u5C55\u793A\u4E8C\u7EF4\u7801\u7ED9\u7528\u6237\uFF0C\u626B\u7801\u786E\u8BA4\u540E\u518D\u6B21 poll"
+      }
+    };
+  }
+  if (phase === "challenge") {
+    meta3.engaged = true;
+    const challenge = sanitizeChallenge(state.challenge, platform);
+    const isSms = state.challenge?.kind === "sms";
+    let sms = null;
+    if (isSms) {
+      const sent = await ensureSmsSent(meta3, state);
+      updatePending(meta3, session.serialize());
+      if (sent && sent.attempted && !sent.sent) {
+        return {
+          ok: false,
+          platform,
+          phase: "challenge",
+          challenge,
+          error: sent.error,
+          exitCode: sent.error?.kind === "risk" ? EXIT.RISK : EXIT.ERROR,
+          next: {
+            command: `harvest login poll ${platform} --json`,
+            note: `\u53D1\u9001\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5931\u8D25: ${sent.error?.message ?? "\u672A\u77E5\u539F\u56E0"}\uFF1B\u786E\u8BA4\u540E\u53EF\u91CD\u65B0 poll \u518D\u8BD5\uFF0C\u6216\u6539\u7528\u5176\u4ED6\u9A8C\u8BC1\u65B9\u5F0F`
+          }
+        };
+      }
+      sms = smsPayload(platform, sent);
+      if (sms && challenge) {
+        challenge.instructions = `6 \u4F4D\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001\u5230\u624B\u673A ${challenge.maskedMobile || "\uFF08\u7ED1\u5B9A\u624B\u673A\u53F7\uFF09"}\uFF0C\u8BF7\u628A\u9A8C\u8BC1\u7801\u53D1\u56DE\u6765\uFF0C\u7136\u540E\u8FD0\u884C: harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json`;
+      }
+    } else {
+      updatePending(meta3, session.serialize());
+    }
+    return {
+      ok: true,
+      platform,
+      phase: "challenge",
+      challenge,
+      ...sms ? { sms } : {},
+      next: {
+        command: isSms ? `harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json` : `harvest login answer ${platform} --json`,
+        note: challenge?.instructions || "\u9700\u8981\u5B8C\u6210\u4E8C\u6B21\u9A8C\u8BC1"
+      }
+    };
+  }
+  clearLoginPending(platform);
+  const err = state?.error ?? {};
+  const message = phase === "expired" ? meta3.engaged ? "\u767B\u5F55\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C harvest login start" : "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C harvest login start" : phase === "rejected" ? "\u7528\u6237\u5728\u624B\u673A\u4E0A\u62D2\u7EDD\u4E86\u767B\u5F55" : phase === "risk" ? `\u5E73\u53F0\u98CE\u63A7: ${state?.reason || err.message || "\u9700\u4EBA\u5DE5\u9A8C\u8BC1"}` : err.message || "\u767B\u5F55\u5931\u8D25";
+  const ok = false;
+  const code = phase === "risk" ? EXIT.RISK : EXIT.AUTH;
+  return {
+    ok,
+    platform,
+    phase,
+    error: { kind: err.kind ?? phase, code: err.code ?? "", message },
+    exitCode: code,
+    next: { command: `harvest login start ${platform} --json`, note: "\u91CD\u65B0\u53D6\u7801\uFF1B\u82E5\u6301\u7EED\u98CE\u63A7\uFF0C\u5148\u5728\u6D4F\u89C8\u5668\u5B8C\u6210\u9A8C\u8BC1\u518D\u8BD5\uFF0C\u6216\u6539\u7528 harvest cookie set" }
+  };
+}
+async function restartExpiredQr(platform, flags) {
+  clearLoginPending(platform);
+  const fresh = await startLogin(platform, flags);
+  return {
+    ...fresh,
+    refreshed: true,
+    next: { ...fresh.next, note: `\u539F\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\uFF0C\u5DF2\u81EA\u52A8\u91CD\u65B0\u53D6\u7801\u3002${fresh.next.note}` }
+  };
+}
+async function pollLogin(platform, flags = {}) {
+  assertPlatform(platform, "login");
+  const meta3 = loadLoginPending(platform);
+  if (!meta3) throw new HarvestError(EXIT.ERROR, `\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684 ${platform} \u767B\u5F55\u4F1A\u8BDD\uFF0C\u5148\u8FD0\u884C: harvest login start ${platform} --json`);
+  if (!meta3.engaged && Date.now() > meta3.expiresAt + 5e3) return restartExpiredQr(platform, flags);
+  let client2;
+  let session;
+  try {
+    client2 = makeAmagiClient(loadCookies({ kkkConfig: flags.kkkConfig }));
+    session = client2[platform].login.resume(meta3.blob);
+  } catch (err) {
+    clearLoginPending(platform);
+    throw new HarvestError(EXIT.ERROR, `\u6062\u590D ${platform} \u767B\u5F55\u4F1A\u8BDD\u5931\u8D25: ${err?.message ?? err}\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C harvest login start ${platform}`);
+  }
+  let result;
+  try {
+    result = await session.next();
+  } catch (err) {
+    clearLoginPending(platform);
+    throw new HarvestError(EXIT.DOWNLOAD, `${platform} \u67E5\u8BE2\u767B\u5F55\u72B6\u6001\u7F51\u7EDC\u5931\u8D25: ${err?.message ?? err}\uFF08\u68C0\u67E5\u7F51\u7EDC/HARVEST_PROXY \u540E\u91CD\u8BD5 poll\uFF0C\u4E8C\u7EF4\u7801\u8FC7\u671F\u9700\u91CD\u65B0 start\uFF09`);
+  }
+  if (!result?.ok) {
+    clearLoginPending(platform);
+    const err = result?.error ?? {};
+    const kind = err.kind ?? "unknown";
+    const code = kind === "risk" ? EXIT.RISK : EXIT.AUTH;
+    return {
+      ok: false,
+      platform,
+      phase: "failed",
+      error: { kind, code: err.code ?? "", message: err.message || "\u67E5\u8BE2\u767B\u5F55\u72B6\u6001\u5931\u8D25" },
+      exitCode: code,
+      next: { command: `harvest login start ${platform} --json`, note: "\u91CD\u65B0\u53D6\u7801" }
+    };
+  }
+  if (result.state?.phase === "expired" && !meta3.engaged) return restartExpiredQr(platform, flags);
+  return handleState(meta3, session, result.state, flags);
+}
+async function answerLogin(platform, { code, resend = false } = {}, flags = {}, deps = {}) {
+  assertPlatform(platform, "login");
+  const meta3 = loadLoginPending(platform);
+  if (!meta3) throw new HarvestError(EXIT.ERROR, `\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684 ${platform} \u767B\u5F55\u4F1A\u8BDD\uFF0C\u5148\u8FD0\u884C: harvest login start ${platform} --json`);
+  const makeClient = deps.makeAmagiClient ?? makeAmagiClient;
+  const client2 = makeClient(loadCookies({ kkkConfig: flags.kkkConfig }));
+  const session = client2[platform].login.resume(meta3.blob);
+  const pre = await session.next();
+  if (!pre?.ok) {
+    clearLoginPending(platform);
+    const err = pre?.error ?? {};
+    return {
+      ok: false,
+      platform,
+      phase: "failed",
+      error: { kind: err.kind ?? "unknown", code: err.code ?? "", message: err.message || "\u6062\u590D\u6311\u6218\u5931\u8D25" },
+      exitCode: err.kind === "risk" ? EXIT.RISK : EXIT.AUTH,
+      next: { command: `harvest login start ${platform} --json`, note: "\u91CD\u65B0\u53D6\u7801" }
+    };
+  }
+  if (pre.state?.phase === "success") return handleState(meta3, session, pre.state, flags);
+  if (pre.state?.phase !== "challenge") {
+    return handleState(meta3, session, pre.state, flags);
+  }
+  meta3.engaged = true;
+  const kind = pre.state.challenge?.kind;
+  if (resend) {
+    if (kind !== "sms") {
+      updatePending(meta3, session.serialize());
+      return {
+        ok: false,
+        platform,
+        phase: "challenge",
+        error: { kind: "validation", code: "PARAM_INVALID", message: `\u5F53\u524D ${platform} \u767B\u5F55\u4F1A\u8BDD\u4E0D\u9700\u8981\u77ED\u4FE1\u9A8C\u8BC1\u7801\uFF0C--resend \u4EC5\u7528\u4E8E\u6296\u97F3\u77ED\u4FE1\u9A8C\u8BC1` },
+        exitCode: EXIT.ERROR,
+        next: { note: "\u6309\u5F53\u524D challenge \u7684\u4E0B\u4E00\u6B65\u64CD\u4F5C" }
+      };
+    }
+    const sent = await sendSmsCode(pre.state.challenge);
+    if (!sent.ok) {
+      updatePending(meta3, session.serialize());
+      return {
+        ok: false,
+        platform,
+        phase: "challenge",
+        error: sent.error,
+        exitCode: sent.error?.kind === "risk" ? EXIT.RISK : EXIT.ERROR,
+        next: { command: `harvest login answer ${platform} --resend --json`, note: `\u91CD\u53D1\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5931\u8D25: ${sent.error?.message ?? "\u672A\u77E5\u539F\u56E0"}` }
+      };
+    }
+    meta3.smsSent = true;
+    meta3.smsRetryAfterSec = sent.retryAfterSec;
+    meta3.smsSentAt = Date.now();
+    updatePending(meta3, session.serialize());
+    return {
+      ok: true,
+      platform,
+      phase: "challenge",
+      challenge: sanitizeChallenge(pre.state.challenge, platform),
+      sms: smsPayload(platform, { sent: true, retryAfterSec: sent.retryAfterSec, resent: true }),
+      next: {
+        command: `harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json`,
+        note: "\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5DF2\u91CD\u65B0\u53D1\u9001\uFF0C\u8BF7\u7528\u6237\u628A\u624B\u673A\u6536\u5230\u7684 6 \u4F4D\u9A8C\u8BC1\u7801\u53D1\u56DE\u6765"
+      }
+    };
+  }
+  if (kind === "sms") {
+    const sent = await ensureSmsSent(meta3, pre.state);
+    updatePending(meta3, session.serialize());
+    if (sent && sent.attempted && !sent.sent) {
+      return {
+        ok: false,
+        platform,
+        phase: "challenge",
+        error: sent.error,
+        exitCode: sent.error?.kind === "risk" ? EXIT.RISK : EXIT.ERROR,
+        next: { command: `harvest login answer ${platform} --resend --json`, note: `\u53D1\u9001\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5931\u8D25: ${sent.error?.message ?? "\u672A\u77E5\u539F\u56E0"}` }
+      };
+    }
+    if (!/^\d{4,8}$/.test(String(code ?? "").trim())) {
+      return {
+        ok: false,
+        platform,
+        phase: "challenge",
+        error: { kind: "validation", code: "PARAM_INVALID", message: "\u9700\u8981 --code <\u77ED\u4FE1\u9A8C\u8BC1\u7801>" },
+        exitCode: EXIT.ERROR,
+        next: { command: `harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json`, note: "\u8BA9\u7528\u6237\u63D0\u4F9B\u624B\u673A\u6536\u5230\u7684\u9A8C\u8BC1\u7801" }
+      };
+    }
+  }
+  try {
+    const answered = await session.answer(kind === "sms" ? { code: String(code).trim() } : {});
+    void answered;
+  } catch (err) {
+    clearLoginPending(platform);
+    throw new HarvestError(EXIT.AUTH, `${platform} \u63D0\u4EA4\u9A8C\u8BC1\u5931\u8D25: ${err?.message ?? err}\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C harvest login start ${platform}`);
+  }
+  const after = await session.next();
+  if (!after?.ok) {
+    clearLoginPending(platform);
+    const err = after?.error ?? {};
+    return {
+      ok: false,
+      platform,
+      phase: "failed",
+      error: { kind: err.kind ?? "unknown", code: err.code ?? "", message: err.message || "\u9A8C\u8BC1\u5931\u8D25" },
+      exitCode: err.kind === "risk" ? EXIT.RISK : EXIT.AUTH,
+      next: { command: `harvest login start ${platform} --json`, note: "\u9A8C\u8BC1\u7801\u9519\u8BEF\u6216\u9A8C\u8BC1\u5931\u8D25\uFF0C\u91CD\u65B0\u53D6\u7801\u518D\u8BD5" }
+    };
+  }
+  if (after.state?.phase === "failed" && after.state.error?.kind === "validation" && after.state.error?.retryable) {
+    updatePending(meta3, session.serialize());
+    return {
+      ok: false,
+      platform,
+      phase: "challenge",
+      challenge: sanitizeChallenge(pre.state.challenge, platform),
+      error: { kind: "validation", code: after.state.error.code ?? "PARAM_INVALID", message: after.state.error.message || "\u9A8C\u8BC1\u7801\u9519\u8BEF\uFF0C\u8BF7\u91CD\u65B0\u8F93\u5165" },
+      exitCode: EXIT.ERROR,
+      next: {
+        command: `harvest login answer ${platform} --code <6\u4F4D\u9A8C\u8BC1\u7801> --json`,
+        note: "\u9A8C\u8BC1\u7801\u9519\u8BEF\uFF0C\u4FDD\u7559\u4F1A\u8BDD\uFF1A\u8BF7\u91CD\u65B0\u8F93\u5165\u624B\u673A\u6536\u5230\u7684\u9A8C\u8BC1\u7801\uFF1B\u6CA1\u6536\u5230\u53EF\u7528 --resend \u91CD\u53D1"
+      }
+    };
+  }
+  return handleState(meta3, session, after.state, flags);
+}
+async function watchLogin(platform, flags = {}, deps = {}) {
+  assertPlatform(platform, "login");
+  const existing = loadCookies({ kkkConfig: flags.kkkConfig });
+  const makeClient = deps.makeAmagiClient ?? makeAmagiClient;
+  const client2 = makeClient(existing);
+  const session = client2[platform].login.qrcode();
+  const ac = new AbortController();
+  const onSigint = () => ac.abort();
+  process.once("SIGINT", onSigint);
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  let pngPath = null;
+  let saved = null;
+  let smsSent = false;
+  try {
+    const result = await session.watch({
+      signal: ac.signal,
+      onQrcode: async (qr) => {
+        const rendered = await renderQr(platform, qr.content);
+        pngPath = rendered.pngPath;
+        log(rendered.terminalQr);
+        log(`\u8BF7\u7528${PLATFORM_LABEL[platform]} App \u626B\u7801\u5E76\u786E\u8BA4\uFF08\u6709\u6548\u671F\u7EA6 ${qr.expiresInSec ?? Math.round((qr.expiresAt - Date.now()) / 1e3)} \u79D2\uFF09`);
+        log(`\u4E8C\u7EF4\u7801\u56FE\u7247: ${rendered.pngPath}`);
+        if (!flags.noOpen) openFile(rendered.pngPath);
+      },
+      onScanned: async () => log("\u5DF2\u626B\u7801\uFF0C\u8BF7\u5728\u624B\u673A\u4E0A\u786E\u8BA4\u6388\u6743..."),
+      onState: async (state) => {
+        if (state?.phase === "pending") return;
+        if (state?.phase === "challenge") return;
+      },
+      onChallenge: async (challenge) => {
+        if (challenge?.kind === "sms") {
+          if (!smsSent) {
+            const sent = await sendSmsCode(challenge);
+            if (!sent.ok) {
+              throw new HarvestError(
+                EXIT.AUTH,
+                `\u6296\u97F3\u77ED\u4FE1\u9A8C\u8BC1\u7801\u53D1\u9001\u5931\u8D25: ${sent.error?.message ?? "\u672A\u77E5\u539F\u56E0"}\uFF1B\u8BF7\u7A0D\u540E\u91CD\u65B0\u8FD0\u884C harvest login ${platform}\uFF0C\u6216\u6539\u7528 harvest cookie set ${platform}`
+              );
+            }
+            smsSent = true;
+            log(`6 \u4F4D\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001\u5230\u624B\u673A ${challenge.maskedMobile || ""}${sent.retryAfterSec ? `\uFF08${sent.retryAfterSec} \u79D2\u540E\u53EF\u91CD\u53D1\uFF09` : ""}`);
+          } else {
+            log("\u9A8C\u8BC1\u7801\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u8F93\u5165\u624B\u673A\u6536\u5230\u7684\u9A8C\u8BC1\u7801");
+          }
+          for (; ; ) {
+            const ans = (await rl.question("\u8BF7\u8F93\u5165\u9A8C\u8BC1\u7801\uFF08\u6CA1\u6536\u5230\u8F93\u5165 r \u91CD\u53D1\uFF09: ")).trim();
+            if (ans.toLowerCase() === "r") {
+              const resent = await sendSmsCode(challenge);
+              if (!resent.ok) {
+                log(`\u91CD\u53D1\u77ED\u4FE1\u5931\u8D25: ${resent.error?.message ?? "\u672A\u77E5\u539F\u56E0"}`);
+                continue;
+              }
+              log(`\u5DF2\u91CD\u65B0\u53D1\u9001\u77ED\u4FE1\u9A8C\u8BC1\u7801${resent.retryAfterSec ? `\uFF08${resent.retryAfterSec} \u79D2\u540E\u53EF\u91CD\u53D1\uFF09` : ""}`);
+              continue;
+            }
+            if (!/^\d{4,8}$/.test(ans)) {
+              log("\u8BF7\u8F93\u5165\u624B\u673A\u6536\u5230\u7684\u6570\u5B57\u9A8C\u8BC1\u7801\uFF08\u6CA1\u6536\u5230\u8F93\u5165 r \u91CD\u53D1\uFF09");
+              continue;
+            }
+            return { code: ans };
+          }
+        }
+        if (challenge?.kind === "captcha") {
+          if (challenge.imageUrl) log(`\u5B89\u5168\u9A8C\u8BC1\u94FE\u63A5/\u56FE\u7247: ${challenge.imageUrl}`);
+          await rl.question("\u8BF7\u5728\u6D4F\u89C8\u5668/App \u5B8C\u6210\u5B89\u5168\u9A8C\u8BC1\uFF0C\u5B8C\u6210\u540E\u6309\u56DE\u8F66\u7EE7\u7EED...");
+          return {};
+        }
+        await rl.question("\u8BF7\u5728\u5B98\u65B9 App/\u9875\u9762\u5B8C\u6210\u4E8C\u6B21\u9A8C\u8BC1\uFF0C\u5B8C\u6210\u540E\u6309\u56DE\u8F66\u7EE7\u7EED...");
+        return {};
+      },
+      onSuccess: async (credential) => {
+        saved = await finalizeLogin(platform, credential?.cookie ?? "", { noLive: flags.noLive });
+        for (const w of saved.warnings) log(`  \u8B66\u544A: ${w}`);
+        if (saved.ok) log(`\u767B\u5F55\u6210\u529F\uFF01cookie \u5DF2\u4FDD\u5B58\u5230 ${saved.configPath}`);
+        else {
+          log(`cookie \u5DF2\u4FDD\u5B58\u5230 ${saved.configPath}\uFF0C\u4F46\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7`);
+          if (saved.live && !saved.live.ok) log(`  live \u6821\u9A8C\u5931\u8D25: ${saved.live.kind} ${saved.live.message}`);
+        }
+      },
+      onError: async (err, state) => {
+        if (state?.phase === "expired") log("\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C harvest login " + platform);
+        else if (state?.phase === "rejected") log("\u4F60\u5728\u624B\u673A\u4E0A\u62D2\u7EDD\u4E86\u767B\u5F55");
+        else if (state?.phase === "risk") log(`\u5E73\u53F0\u98CE\u63A7: ${state.reason || err?.message || ""}`);
+        else log(`\u767B\u5F55\u5931\u8D25: ${err?.message || state?.phase || "\u672A\u77E5\u9519\u8BEF"}`);
+      }
+    });
+    if (!result?.ok && !saved) {
+      if (!saved) {
+        const code = result?.error?.kind === "risk" ? EXIT.RISK : EXIT.AUTH;
+        throw new HarvestError(code, `${platform} \u767B\u5F55\u672A\u5B8C\u6210: ${result?.error?.message ?? "\u4F1A\u8BDD\u5DF2\u7ED3\u675F"}`);
+      }
+    }
+    return saved ?? { ok: true, platform, phase: "success", saved: true };
+  } finally {
+    rl.close();
+    process.removeListener("SIGINT", onSigint);
+    if (pngPath) fs5.rmSync(pngPath, { force: true });
+    clearLoginPending(platform);
+  }
+}
+async function cookieSet(platform, rawCookie, flags = {}) {
+  assertPlatform(platform, "cookie");
+  const cookie = normalizeCookieInput(rawCookie);
+  if (!cookie) throw new HarvestError(EXIT.ERROR, `cookie \u4E3A\u7A7A\uFF1A\u7528 --stdin \u6216 --from-file <\u8DEF\u5F84> \u4F20\u5165\u6574\u6761 Cookie\uFF08\u4E0D\u8981\u5E26 Cookie: \u524D\u7F00\uFF09`);
+  if (!cookie.includes("=")) throw new HarvestError(EXIT.ERROR, "cookie \u683C\u5F0F\u4E0D\u50CF Key=Value; Key2=Value2\uFF0C\u8BF7\u590D\u5236\u6D4F\u89C8\u5668\u8BF7\u6C42\u5934\u91CC\u7684\u6574\u6761 Cookie");
+  const fields = validateCookieFields(platform, cookie);
+  const warnings = [];
+  if (!fields.hasRequired) warnings.push(`\u7F3A\u5C11\u5173\u952E\u5B57\u6BB5 ${fields.missingRequired.join(", ")}\uFF1A\u8FD9\u6761 cookie \u53EF\u80FD\u4E0D\u662F\u767B\u5F55\u6001\uFF08\u6216\u590D\u5236\u7684\u662F\u9519\u8BEF\u7AD9\u70B9\uFF09\uFF0C\u5F88\u53EF\u80FD\u65E0\u6CD5\u89E3\u6790`);
+  if (fields.missingRecommended.length) warnings.push(`\u7F3A\u5C11\u63A8\u8350\u5B57\u6BB5 ${fields.missingRecommended.join(", ")}\uFF1A\u66F4\u5BB9\u6613\u89E6\u53D1\u98CE\u63A7\uFF0C\u5EFA\u8BAE\u6574\u6761\u590D\u5236\u6700\u7A33`);
+  let live = null;
+  if (!flags.noLive) {
+    live = await checkCookieLive(platform, cookie);
+    if (!live.ok) {
+      return {
+        ok: false,
+        platform,
+        saved: false,
+        configPath: configPath(),
+        fields,
+        warnings,
+        live,
+        exitCode: EXIT.AUTH,
+        next: {
+          note: `cookie \u672A\u4FDD\u5B58\uFF1A\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7\uFF08${[live.kind, live.message].filter(Boolean).join(" ") || "\u672A\u77E5\u539F\u56E0"}\uFF09\u3002\u8BF7\u786E\u8BA4\u5DF2\u5728\u6D4F\u89C8\u5668\u767B\u5F55\u8BE5\u5E73\u53F0\u4E14 cookie \u672A\u8FC7\u671F\uFF0C\u6216\u6539\u7528 harvest login ${platform} \u626B\u7801\uFF1B\u786E\u5B9E\u8981\u539F\u6837\u4FDD\u5B58\u53EF\u52A0 --no-live`,
+          command: `harvest login ${platform}`
+        }
+      };
+    }
+  }
+  const file2 = writeCookies({ [platform]: cookie });
+  return {
+    ok: true,
+    platform,
+    saved: true,
+    configPath: file2,
+    fields,
+    warnings,
+    live,
+    exitCode: EXIT.OK,
+    next: {
+      note: flags.noLive ? "cookie \u5DF2\u4FDD\u5B58\uFF08\u672A\u505A live \u6821\u9A8C\uFF09\uFF0C\u53EF\u4EE5\u91CD\u8BD5\u4E4B\u524D\u7684 probe / fetch \u547D\u4EE4" : "cookie \u5DF2\u4FDD\u5B58\u5E76\u901A\u8FC7\u767B\u5F55\u6001\u6821\u9A8C\uFF0C\u53EF\u4EE5\u91CD\u8BD5\u4E4B\u524D\u7684 probe / fetch \u547D\u4EE4"
+    }
+  };
+}
+
 // src/cli.mjs
-var VERSION4 = "0.1.0";
+var VERSION4 = "0.2.0";
 var HELP = `harvest ${VERSION4} \u2014 \u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66 \u89E3\u6790\u4E0E\u4E0B\u8F7D
 
 \u7528\u6CD5:
   harvest probe <\u94FE\u63A5\u6216\u5206\u4EAB\u6587\u672C> [\u9009\u9879]
   harvest fetch <\u94FE\u63A5\u6216\u5206\u4EAB\u6587\u672C> --out <\u76EE\u5F55> [\u9009\u9879]
   harvest doctor [--live] [--json]
+  harvest login <platform>                \u963B\u585E\u5F0F\u626B\u7801\u5411\u5BFC\uFF08\u4EBA\u5728\u7EC8\u7AEF\u76F4\u63A5\u8DD1\uFF0C\u6700\u7701\u4E8B\uFF09
+  harvest login start <platform> --json   \u4E24\u9636\u6BB5\u626B\u7801\uFF08agent \u7528\uFF09\uFF1A\u53D6\u4E8C\u7EF4\u7801\uFF0C\u8F93\u51FA pngPath + terminalQr
+  harvest login poll <platform> --json    \u67E5\u8BE2\u626B\u7801\u72B6\u6001\uFF1B\u6210\u529F\u540E\u81EA\u52A8\u5199\u5165 cookies.json \u5E76 live \u81EA\u68C0
+  harvest login answer <platform> [--code <6\u4F4D\u9A8C\u8BC1\u7801>] [--resend] --json
+                                          \u6296\u97F3\u77ED\u4FE1 2FA / \u5C0F\u7EA2\u4E66\u5B89\u5168\u9A8C\u8BC1\uFF1B--resend \u91CD\u53D1\u77ED\u4FE1\u9A8C\u8BC1\u7801
+  harvest cookie set <platform> --stdin | --from-file <\u8DEF\u5F84> [--no-live] [--json]
+                                          \u7C98\u8D34\u6574\u6761 Cookie \u5BFC\u5165\uFF1A\u81EA\u52A8\u5EFA\u6587\u4EF6/\u6821\u9A8C\u5B57\u6BB5/\u5199\u6743\u9650/live \u81EA\u68C0
+
+  platform: douyin | bilibili | xiaohongshu
 
 probe \u9009\u9879:
   --json                 \u8F93\u51FA JSON\uFF08agent \u9ED8\u8BA4\u7528\u8FD9\u4E2A\uFF09
@@ -178144,6 +183617,14 @@ fetch \u9009\u9879:
   --live-photo           \u5B9E\u51B5\u56FE\u540C\u65F6\u4E0B\u52A8\u6001\u89C6\u9891
   --dry-run              \u53EA\u63A2\u6D4B\u5927\u5C0F\uFF0C\u4E0D\u843D\u76D8
 
+login / cookie \u9009\u9879:
+  --no-live              \u6210\u529F\u540E\u8DF3\u8FC7 live \u6821\u9A8C\uFF08\u79BB\u7EBF\u73AF\u5883/\u6D4B\u8BD5\u7528\uFF09
+  --open                 \u53D6\u7801\u540E\u81EA\u52A8\u6253\u5F00\u4E8C\u7EF4\u7801 PNG
+  --no-open              \u963B\u585E\u5411\u5BFC\u4E0D\u81EA\u52A8\u6253\u5F00\u56FE\u7247
+  --stdin                \u4ECE\u6807\u51C6\u8F93\u5165\u8BFB\u53D6 cookie\uFF08\u63A8\u8350\uFF0C\u907F\u514D\u8FDB shell \u5386\u53F2/\u804A\u5929\u8BB0\u5F55\uFF09
+  --from-file <\u8DEF\u5F84>      \u4ECE\u6587\u4EF6\u8BFB\u53D6 cookie
+  --resend               \u6296\u97F3\u77ED\u4FE1 2FA \u91CD\u53D1\u9A8C\u8BC1\u7801\uFF08\u914D\u5408 login answer\uFF09
+
 \u73AF\u5883\u53D8\u91CF:
   HARVEST_DOUYIN_COOKIE / HARVEST_BILIBILI_COOKIE / HARVEST_XIAOHONGSHU_COOKIE
   HARVEST_CONFIG         \u6307\u5B9A cookies.json \u8DEF\u5F84\uFF08\u9ED8\u8BA4 ~/.config/harvest/cookies.json\uFF09
@@ -178151,7 +183632,22 @@ fetch \u9009\u9879:
 
 \u9000\u51FA\u7801: 0 \u6210\u529F / 1 \u901A\u7528\u9519\u8BEF / 2 cookie \u5931\u6548\u6216\u7F3A\u5931 / 3 \u89E6\u53D1\u98CE\u63A7 / 4 \u4E0D\u652F\u6301\u6216\u4F5C\u54C1\u4E0D\u5B58\u5728 / 5 \u4E0B\u8F7D\u5931\u8D25
 `;
-var BOOL_FLAGS = /* @__PURE__ */ new Set(["json", "imagesOnly", "videoOnly", "commentImages", "livePhoto", "dryRun", "live", "help", "version"]);
+var BOOL_FLAGS = /* @__PURE__ */ new Set([
+  "json",
+  "imagesOnly",
+  "videoOnly",
+  "commentImages",
+  "livePhoto",
+  "dryRun",
+  "live",
+  "help",
+  "version",
+  "noLive",
+  "noOpen",
+  "open",
+  "stdin",
+  "resend"
+]);
 var NUM_FLAGS = /* @__PURE__ */ new Set(["comments", "replies", "page", "commentIndex", "commentImageIndex"]);
 function parseArgs(argv) {
   const flags = {};
@@ -178181,35 +183677,47 @@ async function cmdDoctor(flags) {
   const info = configFileInfo();
   const cookies = loadCookies({ kkkConfig: flags.kkkConfig });
   const nodeMajor = Number(process.versions.node.split(".")[0]);
+  const kkk = flags.kkkConfig ? null : detectKkkConfig();
   const report = {
     ok: true,
     version: VERSION4,
     node: process.versions.node,
+    nodeOk: nodeMajor >= 18,
     config: info,
     proxy: requestConfig().proxy ?? null,
-    cookies: {}
+    kkk,
+    cookies: {},
+    nextActions: {}
   };
   for (const p of PLATFORMS) {
     const cookie = cookies[p];
-    report.cookies[p] = cookie ? { present: true, length: cookie.length, preview: `${cookie.slice(0, 12)}...` } : { present: false };
+    report.cookies[p] = cookie ? { present: true, length: cookie.length, preview: `${cookie.slice(0, 12)}...` } : { present: false, next: nextActionFor(p) };
+    if (!cookie) report.nextActions[p] = nextActionFor(p);
   }
-  if (!PLATFORMS.some((p) => report.cookies[p].present)) {
-    report.ok = false;
-    report.warning = "\u4E00\u4E2A\u5E73\u53F0\u7684 cookie \u90FD\u6CA1\u6709\u914D\u7F6E";
-  } else if (nodeMajor < 18) {
+  if (!report.nodeOk) {
     report.ok = false;
     report.warning = `Node.js ${process.versions.node} \u592A\u65E7\uFF0C\u9700\u8981 >=18`;
+  } else if (!PLATFORMS.some((p) => report.cookies[p].present)) {
+    report.ok = false;
+    report.warning = "\u4E00\u4E2A\u5E73\u53F0\u7684 cookie \u90FD\u6CA1\u6709\u914D\u7F6E";
   }
   if (flags.live) {
-    const fetchers = makeFetchers(cookies);
     for (const p of PLATFORMS) {
-      if (!fetchers[p]) continue;
+      if (!cookies[p]) continue;
       try {
-        const r = await fetchers[p].fetchEmojiList();
-        report.cookies[p].live = r.success ? "ok" : `fail: ${r.error?.kind ?? ""} ${r.error?.message ?? r.message ?? ""}`.trim();
-        if (!r.success) report.ok = false;
+        const live = await checkCookieLive(p, cookies[p]);
+        if (live.ok) {
+          report.cookies[p].live = "ok";
+        } else {
+          report.cookies[p].live = `fail: ${live.kind ?? ""} ${live.message ?? ""}`.trim();
+          report.cookies[p].next = nextActionFor(p);
+          report.nextActions[p] = nextActionFor(p);
+          report.ok = false;
+        }
       } catch (err) {
         report.cookies[p].live = `fail: ${err.message}`;
+        report.cookies[p].next = nextActionFor(p);
+        report.nextActions[p] = nextActionFor(p);
         report.ok = false;
       }
     }
@@ -178218,14 +183726,105 @@ async function cmdDoctor(flags) {
     printJson(report);
   } else {
     log(`harvest ${report.version}  node ${report.node}`);
+    if (!report.nodeOk) log(`\u8B66\u544A: Node.js ${report.node} \u592A\u65E7\uFF0C\u9700\u8981 >=18`);
     log(`\u914D\u7F6E\u6587\u4EF6: ${info.exists ? info.path : `${info.path} (\u4E0D\u5B58\u5728)`}${info.exists ? ` \u6743\u9650 ${info.mode}` : ""}`);
     for (const p of PLATFORMS) {
       const c = report.cookies[p];
-      log(`  ${p.padEnd(12)} ${c.present ? `\u5DF2\u914D\u7F6E (\u957F\u5EA6 ${c.length})${c.live ? ` live=${c.live}` : ""}` : "\u672A\u914D\u7F6E\uFF08\u53EF\u8BBE HARVEST_" + p.toUpperCase() + "_COOKIE\uFF09"}`);
+      if (c.present) {
+        log(`  ${p.padEnd(12)} \u5DF2\u914D\u7F6E (\u957F\u5EA6 ${c.length})${c.live ? ` live=${c.live}` : ""}`);
+        if (c.next) log(`               \u4E0B\u4E00\u6B65: ${c.next}`);
+      } else {
+        log(`  ${p.padEnd(12)} \u672A\u914D\u7F6E \u2192 ${c.next}`);
+      }
     }
+    if (kkk) log(`\u63D0\u793A: \u68C0\u6D4B\u5230\u672C\u673A kkk \u914D\u7F6E\uFF08\u542B ${kkk.platforms.join(" / ")}\uFF09\uFF0C\u53EF\u52A0 --kkk-config "${kkk.path}" \u4E34\u65F6\u501F\u7528\uFF0C\u65E0\u9700\u53E6\u914D cookie`);
     if (report.warning) log(`\u8B66\u544A: ${report.warning}`);
   }
   if (!report.ok) process.exitCode = EXIT.AUTH;
+}
+function printLoginResult(result) {
+  const label = PLATFORM_LABEL[result.platform] ?? result.platform;
+  if (result.phase === "pending" || result.phase === "scanned") {
+    if (result.terminalQr) log(result.terminalQr);
+    log(`[${label}] ${result.phase === "scanned" ? "\u5DF2\u626B\u7801\uFF0C\u8BF7\u5728\u624B\u673A\u4E0A\u786E\u8BA4\u6388\u6743" : "\u7B49\u5F85\u626B\u7801"}\uFF08\u7EA6 ${result.qr?.expiresInSec ?? "?"} \u79D2\u5185\u6709\u6548\uFF09`);
+    if (result.pngPath) log(`\u4E8C\u7EF4\u7801\u56FE\u7247: ${result.pngPath}`);
+    if (result.next) log(`\u4E0B\u4E00\u6B65: ${result.next.command ? `${result.next.command} \u2014 ` : ""}${result.next.note ?? ""}`.trim());
+    return;
+  }
+  if (result.phase === "challenge") {
+    log(`[${label}] \u9700\u8981\u4E8C\u6B21\u9A8C\u8BC1: ${result.challenge?.instructions ?? result.next?.note ?? ""}`);
+    if (result.challenge?.imageUrl) log(`\u9A8C\u8BC1\u5730\u5740: ${result.challenge.imageUrl}`);
+    if (result.sms?.sent) log(`\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001${result.sms.retryAfterSec ? `\uFF08${result.sms.retryAfterSec} \u79D2\u5185\u53EF\u91CD\u53D1\uFF09` : ""}`);
+    if (result.error?.message) log(`\u9519\u8BEF: ${result.error.message}`);
+    if (result.next?.command) log(`\u4E0B\u4E00\u6B65: ${result.next.command}`);
+    return;
+  }
+  if (result.phase === "success") {
+    log(
+      result.ok === false ? `[${label}] cookie \u5DF2\u4FDD\u5B58\u5230 ${result.configPath}\uFF0C\u4F46\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7` : `[${label}] \u767B\u5F55\u6210\u529F\uFF0Ccookie \u5DF2\u4FDD\u5B58\u5230 ${result.configPath}`
+    );
+    if (result.live) log(`  live \u6821\u9A8C: ${result.live.ok ? "ok" : `\u5931\u8D25 ${result.live.kind ?? ""} ${result.live.message ?? ""}`}`.trim());
+    for (const w of result.warnings ?? []) log(`  \u8B66\u544A: ${w}`);
+    if (result.next?.note) log(`\u4E0B\u4E00\u6B65: ${result.next.note}`);
+    return;
+  }
+  log(`[${label}] ${result.phase}: ${result.error?.message ?? result.error?.kind ?? "\u5931\u8D25"}`);
+  if (result.next?.note) log(`\u4E0B\u4E00\u6B65: ${result.next.command ? `${result.next.command} \u2014 ` : ""}${result.next.note}`);
+}
+function printCookieSetResult(result) {
+  const label = PLATFORM_LABEL[result.platform] ?? result.platform;
+  if (result.ok) log(`[${label}] cookie \u5DF2\u4FDD\u5B58\u5230 ${result.configPath}${result.live ? "\uFF08\u767B\u5F55\u6001\u6821\u9A8C\u901A\u8FC7\uFF09" : "\uFF08\u672A\u505A live \u6821\u9A8C\uFF09"}`);
+  else log(`[${label}] cookie \u672A\u4FDD\u5B58\uFF1A\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7${result.live?.message ? `\uFF08${result.live.message}\uFF09` : ""}`);
+  for (const w of result.warnings ?? []) log(`  \u8B66\u544A: ${w}`);
+  if (result.next?.note) log(`\u4E0B\u4E00\u6B65: ${result.next.note}`);
+}
+async function readStdinAll() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+async function cmdCookie(flags, positional) {
+  const sub = positional[1];
+  const platform = positional[2];
+  if (sub !== "set") throw new HarvestError(EXIT.ERROR, `\u672A\u77E5 cookie \u5B50\u547D\u4EE4: ${sub ?? "(\u7F3A\u5931)"}\uFF08\u7528\u6CD5: harvest cookie set <platform> --stdin | --from-file <\u8DEF\u5F84>\uFF09`);
+  let raw = "";
+  if (flags.fromFile) {
+    raw = fs6.readFileSync(flags.fromFile, "utf8");
+  } else if (flags.stdin || !process.stdin.isTTY) {
+    raw = await readStdinAll();
+  } else {
+    const rl = readline2.createInterface({ input: process.stdin, output: process.stderr });
+    raw = await rl.question("\u7C98\u8D34\u6574\u6761 Cookie\uFF08\u8F93\u5165\u4E0D\u53EF\u9690\u85CF\uFF0C\u5EFA\u8BAE\u6539\u7528 --stdin \u7BA1\u9053\u4F20\u5165\uFF09> ");
+    rl.close();
+  }
+  const result = await cookieSet(platform, raw, flags);
+  if (flags.json) printJson(result);
+  else printCookieSetResult(result);
+  if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH;
+}
+async function cmdLogin(flags, positional) {
+  const rawArgs = positional.slice(1);
+  let sub = rawArgs[0];
+  let platform;
+  if (sub === "start" || sub === "poll" || sub === "answer" || sub === "watch") {
+    platform = rawArgs[1];
+    if (sub === "watch") sub = "interactive";
+  } else if (PLATFORMS.includes(sub)) {
+    platform = sub;
+    sub = "interactive";
+  } else {
+    throw new HarvestError(EXIT.ERROR, `\u672A\u77E5 login \u7528\u6CD5: ${rawArgs.join(" ") || "(\u7F3A\u5931)"}\uFF08\u53EF\u9009: harvest login <platform> | start <platform> | poll <platform> | answer <platform> --code <\u9A8C\u8BC1\u7801>\uFF0Cplatform: ${PLATFORMS.join(" / ")}\uFF09`);
+  }
+  if (sub === "interactive") {
+    const result2 = await watchLogin(platform, flags);
+    if (flags.json) printJson(result2);
+    if (result2?.ok === false) process.exitCode = result2.exitCode ?? EXIT.AUTH;
+    return;
+  }
+  const result = sub === "start" ? await startLogin(platform, flags) : sub === "poll" ? await pollLogin(platform, flags) : await answerLogin(platform, { code: flags.code, resend: flags.resend === true }, flags);
+  if (flags.json) printJson(result);
+  else printLoginResult(result);
+  if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH;
 }
 async function main() {
   const { flags, positional } = parseArgs(process.argv.slice(2));
@@ -178239,6 +183838,8 @@ async function main() {
   }
   const cmd = positional[0];
   if (cmd === "doctor") return cmdDoctor(flags);
+  if (cmd === "login") return cmdLogin(flags, positional);
+  if (cmd === "cookie") return cmdCookie(flags, positional);
   if (cmd === "probe" || cmd === "fetch") {
     const input2 = positional.slice(1).join(" ");
     if (!input2) throw new HarvestError(EXIT.ERROR, `${cmd} \u9700\u8981\u4E00\u4E2A\u94FE\u63A5`);

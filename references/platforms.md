@@ -19,6 +19,7 @@
 - **CDN 坑**：`upos-sz-mirrorcosov.bilivideo.com` 被腾讯云 EdgeOne 拦，整段 GET 返回 567/403，只有带 `Range` 的请求才放行（206）。CLI 对 B站媒体下载固定带 `Range: bytes=0-`，并在主链失败时回退 `backupUrl`（`upos-hz-mirrorakam.akamaized.net`）
 - 评论：`fetchComments({ oid: aid, type: 1 })`，返回在 `data.data.replies`
 - `av123` 会自动用 `convertAvToBv` 转成 BV 再取详情
+- **opus 图文动态**（`https://www.bilibili.com/opus/<id>`）：`fetchDynamicDetail({ dynamic_id })` → `data.item.modules.module_dynamic.major.opus`，封面/摘要图取 `opus.pics[]`（`live_url` 非空算 live 图，`--live-photo` 才下动态视频），`type: "opus"`、`video: null`；纯文字 opus 没有可下载内容会退出码 4。**注意**：`item.type === "DYNAMIC_TYPE_ARTICLE"` 的专栏型 opus，detail 里的 `opus.pics` 只有封面，摘要正文里的图片是占位符；必须再用 `item.basic.rid_str` 调 `fetchArticleContent({ id })`，从 `data.opus.content.paragraphs[]`（`para_type: 2` → `pic.pics[]`）取正文内嵌图并按顺序去重追加。opus 评论用 `item.basic.comment_id_str` + `comment_type`（`fetchComments` 的 type，通常是 12）
 
 ## 小红书（xiaohongshu）
 

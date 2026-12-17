@@ -1,0 +1,20 @@
+{
+ "opus": {
+  "content": {
+   "paragraphs": [
+    { "para_type": 1, "text": { "nodes": [{ "type": "TEXT_NODE_TYPE_WORD", "word": { "words": "文字段落" } }] } },
+    {
+     "para_type": 2,
+     "pic": {
+      "pics": [
+       { "url": "https://example.com/inline1.png", "width": 1080, "height": 2000, "size": 2337.024, "comment": "." },
+       { "url": "https://example.com/inline2.png", "width": 100, "height": 100, "live_url": "https://example.com/inline2.mp4" }
+      ]
+     }
+    },
+    { "para_type": 1, "text": { "nodes": [] } }
+   ]
+  },
+  "article": { "cover": [{ "url": "https://example.com/cover.png", "width": 1073, "height": 604 }] }
+ }
+}
