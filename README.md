@@ -14,7 +14,7 @@
 # GitHub
 git clone https://github.com/HiraHiraHiraHira/harvest.git
 # GitCode 镜像
-git clone https://gitcode.com/<你的账号>/harvest.git
+git clone https://gitcode.com/HiraHiraHiraHira/harvest.git
 
 cd harvest
 node dist/harvest.mjs doctor
