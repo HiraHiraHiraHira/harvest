@@ -84,8 +84,6 @@ npm run build     # esbuild → dist/harvest.mjs
 npm run check     # 扫描 cookie 样式串 / 本机绝对路径
 ```
 
-`npm install` / `npm ci` 会通过 postinstall 自动应用 `patches/` 里的 `@ikenxuan/amagi` 本地补丁（修复 `resume()` 会话首次 `next()` 重新申请二维码、导致两阶段 `login start` → `login poll` 失效的问题；对应上游 issue [#208](https://github.com/ikenxuan/amagi/issues/208)，缘由与删除条件见 [`patches/README.md`](./patches/README.md)）。改动 amagi 后重建 dist 即可把补丁打进单文件产物。
-
 ## 许可
 
 GPL-3.0-only，见 [`LICENSE`](./LICENSE) 与 [`NOTICE`](./NOTICE)。

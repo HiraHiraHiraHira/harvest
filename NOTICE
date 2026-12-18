@@ -6,7 +6,7 @@ Third-party components:
 - @ikenxuan/amagi (GPL-3.0-only) — https://github.com/ikenxuan/amagi
   Bundled into dist/harvest.mjs as a dependency; all signing, request and
   platform adapter logic is its work. Source is available in the upstream
-  repository and via npm (`npm view @ikenxuan/amagi@7.0.0-beta.12 dist.tarball`).
+  repository and via npm (`npm view @ikenxuan/amagi@7.0.0-beta.13 dist.tarball`).
 
 Design notes derived from karin-plugin-kkk (GPL-3.0-only)
 (https://github.com/ikenxuan/karin-plugin-kkk) — without copying its source:
