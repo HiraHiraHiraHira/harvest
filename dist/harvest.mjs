@@ -182884,7 +182884,7 @@ function resolutionFromUrl(url3) {
   return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
 }
 function pickMp4(variants) {
-  const mp4s = variants.filter((v) => /mp4/i.test(v.type ?? v.container ?? "") && (v.src ?? v.url));
+  const mp4s = (variants ?? []).filter((v) => /mp4/i.test(v.type ?? v.container ?? v.content_type ?? "") && (v.src ?? v.url));
   if (!mp4s.length) return [];
   const scored = mp4s.map((v) => {
     const url3 = v.src ?? v.url;
@@ -182894,32 +182894,48 @@ function pickMp4(variants) {
   }).sort((a, b) => b.area - a.area);
   return scored;
 }
-function normalizeSyndication(d) {
-  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
-  const variants = d.video?.variants ?? [];
-  const ranked = pickMp4(variants);
-  let video = null;
-  if (ranked.length) {
-    const best = ranked[0];
-    const aspect = d.video?.aspectRatio ?? [];
-    video = {
-      url: best.url,
-      backupUrls: ranked.slice(1).map((x) => x.url),
-      width: best.res?.width ?? null,
-      height: best.res?.height ?? null,
-      duration: d.video?.durationMs ? Math.round(d.video.durationMs / 100) / 10 : null,
-      gif: d.video?.contentType === "gif",
-      poster: d.video?.poster ?? null
-    };
-  }
-  const images = (d.photos ?? []).map((p, index) => ({
+function normalizeSyndicationVideo(m) {
+  if (!m) return null;
+  const ranked = pickMp4(m.variants ?? m.video_info?.variants);
+  if (!ranked.length) return null;
+  const best = ranked[0];
+  const res = best.res ?? resolutionFromUrl(best.url);
+  const info = m.original_info ?? {};
+  const durationMs = m.durationMs ?? m.video_info?.duration_millis;
+  return {
+    url: best.url,
+    backupUrls: ranked.slice(1).map((x) => x.url),
+    width: m.width ?? info.width ?? res?.width ?? null,
+    height: m.height ?? info.height ?? res?.height ?? null,
+    duration: durationMs > 0 ? Math.round(durationMs / 100) / 10 : null,
+    gif: m.type === "animated_gif" || m.contentType === "gif" || m.content_type === "video/gif",
+    poster: m.poster ?? m.media_url_https ?? null
+  };
+}
+function normalizeSyndicationPhoto(p, index) {
+  const raw = p.media_url_https ?? p.url ?? null;
+  const info = p.original_info ?? {};
+  return {
     index,
     kind: "image",
-    url: p.url ? p.url.includes("?") ? p.url : `${p.url}?name=orig` : null,
+    url: raw ? raw.includes("?") ? raw : `${raw}?name=orig` : null,
     liveVideo: null,
-    width: p.width ?? null,
-    height: p.height ?? null
-  }));
+    width: p.width ?? info.width ?? null,
+    height: p.height ?? info.height ?? null
+  };
+}
+function normalizeSyndication(d) {
+  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const details = Array.isArray(d.mediaDetails) ? d.mediaDetails : [];
+  let videos = details.filter((m) => m.type === "animated_gif" || m.type === "video").map(normalizeSyndicationVideo).filter(Boolean);
+  let images = details.filter((m) => m.type === "photo").map(normalizeSyndicationPhoto);
+  if (!videos.length && d.video) {
+    const video2 = normalizeSyndicationVideo(d.video);
+    if (video2) videos = [video2];
+  }
+  if (!images.length) images = (d.photos ?? []).map(normalizeSyndicationPhoto);
+  images = images.map((p, index) => ({ ...p, index }));
+  const video = videos[0] ?? null;
   return {
     platform: "x",
     type: video ? "video" : images.length ? "gallery" : "unknown",
@@ -182933,6 +182949,7 @@ function normalizeSyndication(d) {
       collect: 0
     },
     video,
+    videos,
     images,
     comments: null
   };
@@ -182942,21 +182959,22 @@ function normalizeFx(f) {
   if (!t || !t.id) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
   const media = t.media?.all ?? [];
   const vids = media.filter((m) => m.type === "video" || m.type === "gif");
-  let video = null;
-  if (vids.length) {
-    const v = vids[0];
-    const ranked = pickMp4((v.formats ?? []).map((x) => ({ url: x.url, container: x.container, bitrate: x.bitrate })));
+  const videos = vids.map((v) => {
+    const ranked = pickMp4(v.formats ?? v.variants);
     const url3 = ranked[0]?.url ?? v.url;
-    video = {
+    if (!url3) return null;
+    const res = ranked[0]?.res;
+    return {
       url: url3,
       backupUrls: ranked.slice(1).map((x) => x.url),
-      width: v.width ?? null,
-      height: v.height ?? null,
+      width: v.width ?? res?.width ?? null,
+      height: v.height ?? res?.height ?? null,
       duration: v.duration ? Math.round(v.duration * 10) / 10 : null,
       gif: v.type === "gif",
       poster: v.thumbnail_url ?? null
     };
-  }
+  }).filter(Boolean);
+  const video = videos[0] ?? null;
   const images = media.filter((m) => m.type === "photo").map((m, index) => ({
     index,
     kind: "image",
@@ -182978,6 +182996,7 @@ function normalizeFx(f) {
       collect: t.bookmarks ?? 0
     },
     video,
+    videos,
     images,
     comments: null
   };
@@ -183084,48 +183103,55 @@ async function fetch2(input2, opts = {}, cookies = {}) {
     return list.filter((x) => set2.has(x.index));
   };
   if (!opts.dryRun) fs4.mkdirSync(dir, { recursive: true });
-  if (want.video && data2.video?.url) {
-    const base = path4.join(dir, "video");
-    const isGif = Boolean(data2.video.gif);
+  const videos = (Array.isArray(data2.videos) && data2.videos.length ? data2.videos : data2.video ? [data2.video] : []).filter((v) => v?.url);
+  const multiVideo = videos.length > 1;
+  for (let i = 0; want.video && i < videos.length; i++) {
+    const item = videos[i];
+    const index = multiVideo ? i : 0;
+    const isGif = Boolean(item.gif);
+    const stem = multiVideo ? `${isGif ? "gif" : "video"}_${pad3(i)}` : "video";
+    const base = path4.join(dir, stem);
     if (opts.dryRun) {
-      const s = await probeSize(data2.video.url, { headers });
-      files.push({ kind: isGif ? "gif" : "video", index: 0, path: null, bytes: s.bytes, url: data2.video.url });
-    } else {
-      const v = await downloadFirst(base, [data2.video.url, ...data2.video.backupUrls ?? []], { headers: mediaHeaders });
-      const res = { kind: "video", index: 0, path: v.path, bytes: v.bytes };
-      let videoPath = v.path;
-      if (isGif && opts.gif !== false) {
-        const gifPath = path4.join(dir, "video.gif");
-        if (convertToGif(videoPath, gifPath)) {
-          fs4.rmSync(videoPath, { force: true });
-          res.kind = "gif";
-          res.path = gifPath;
-          res.bytes = fs4.statSync(gifPath).size;
-          res.converted = true;
-          videoPath = gifPath;
-        } else {
-          res.gif = false;
-          process.stderr.write("\u63D0\u793A: \u6CA1\u6709 ffmpeg\uFF0C\u4FDD\u7559 mp4 \u539F\u6837\uFF08\u672A\u8F6C GIF\uFF09\n");
-        }
-      }
-      if (data2.video.audio?.url) {
-        const a = await downloadFirst(path4.join(dir, "audio"), [data2.video.audio.url, ...data2.video.audio.backupUrls ?? []], { headers: mediaHeaders });
-        const merged = path4.join(dir, "video.mp4");
-        if (mergeVideoAudio(videoPath, a.path, merged)) {
-          fs4.rmSync(videoPath, { force: true });
-          fs4.rmSync(a.path, { force: true });
-          res.path = merged;
-          res.bytes = fs4.statSync(merged).size;
-          res.merged = true;
-          videoPath = merged;
-        } else {
-          res.merged = false;
-          res.audioPath = a.path;
-          files.push({ kind: "audio", index: 0, path: a.path, bytes: a.bytes });
-        }
-      }
-      files.push(res);
+      const s = await probeSize(item.url, { headers });
+      files.push({ kind: isGif ? "gif" : "video", index, path: null, bytes: s.bytes, url: item.url });
+      continue;
     }
+    const v = await downloadFirst(base, [item.url, ...item.backupUrls ?? []], { headers: mediaHeaders });
+    const res = { kind: "video", index, path: v.path, bytes: v.bytes };
+    let videoPath = v.path;
+    if (isGif && opts.gif !== false) {
+      const gifPath = path4.join(dir, `${stem}.gif`);
+      if (convertToGif(videoPath, gifPath)) {
+        fs4.rmSync(videoPath, { force: true });
+        res.kind = "gif";
+        res.path = gifPath;
+        res.bytes = fs4.statSync(gifPath).size;
+        res.converted = true;
+        videoPath = gifPath;
+      } else {
+        res.gif = false;
+        process.stderr.write("\u63D0\u793A: \u6CA1\u6709 ffmpeg\uFF0C\u4FDD\u7559 mp4 \u539F\u6837\uFF08\u672A\u8F6C GIF\uFF09\n");
+      }
+    }
+    if (item.audio?.url) {
+      const a = await downloadFirst(path4.join(dir, multiVideo ? `audio_${pad3(i)}` : "audio"), [item.audio.url, ...item.audio.backupUrls ?? []], { headers: mediaHeaders });
+      const merged = path4.join(dir, multiVideo ? `${stem}.mp4` : "video.mp4");
+      if (mergeVideoAudio(videoPath, a.path, merged)) {
+        if (path4.resolve(videoPath) !== path4.resolve(merged)) fs4.rmSync(videoPath, { force: true });
+        fs4.rmSync(a.path, { force: true });
+        res.kind = "video";
+        res.path = merged;
+        res.bytes = fs4.statSync(merged).size;
+        res.merged = true;
+        delete res.converted;
+        videoPath = merged;
+      } else {
+        res.merged = false;
+        res.audioPath = a.path;
+        files.push({ kind: "audio", index, path: a.path, bytes: a.bytes });
+      }
+    }
+    files.push(res);
   }
   if (want.images && data2.images.length) {
     for (const img of indexFilter(data2.images, opts.imageIndex)) {
@@ -183193,7 +183219,10 @@ function humanProbe(data2) {
   if (data2.stats) {
     lines.push(`\u6570\u636E: \u8D5E ${data2.stats.like} \u8BC4 ${data2.stats.comment} \u8F6C ${data2.stats.share} \u85CF ${data2.stats.collect}`);
   }
-  if (data2.video) {
+  if (data2.videos?.length > 1) {
+    const kinds = data2.videos.map((v, index) => `${index}:${v.gif ? "gif" : "video"}`).join(" ");
+    lines.push(`\u89C6\u9891(${data2.videos.length}): ${kinds}`);
+  } else if (data2.video) {
     lines.push(`\u89C6\u9891: ${data2.video.width ?? "?"}x${data2.video.height ?? "?"} ${data2.video.duration ? `${data2.video.duration}s` : ""} ${data2.video.quality?.label ?? ""}`.trim());
   }
   if (data2.images?.length) {

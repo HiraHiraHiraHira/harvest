@@ -11,7 +11,8 @@
 | `title` | string | 标题或描述 |
 | `author` | `{name, id}` | 作者 |
 | `stats` | `{like, comment, share, collect}` | 互动数据，数字 |
-| `video` | object 或 null | `url`、`backupUrls[]`、`width`、`height`、`duration`(秒)、`quality{id,label}`、`audio{url,backupUrls[]}`、`merge`(是否分离音轨) |
+| `video` | object 或 null | 首个视频/动画；`url`、`backupUrls[]`、`width`、`height`、`duration`(秒)、`quality{id,label}`、`audio{url,backupUrls[]}`、`merge`(是否分离音轨) |
+| `videos` | array | X 专用：全部视频/动画，按推文中的顺序排列，每项结构同 `video`；单视频仍有 `video === videos[0]`，多 GIF 时逐项带 `gif: true` |
 | `images` | array | `{index, kind: 'image' \| 'live', url, liveVideo}`；B站视频为空数组、B站 opus 为动态图片；小红书视频笔记的 `images` 是封面 |
 | `pages` | array | 仅 B站视频：`{page, cid, title, duration}` |
 | `page` | number | 当前选中的分P |
@@ -37,7 +38,7 @@
 
 - `kind`: `video | gif | audio | image | live | liveVideo | comment`
 - `--dry-run` 时 `path` 为 `null`，`bytes` 为探测到的大小（可能为 null）
-- 文件名固定：`video.mp4` / `video.m4s` / `audio.m4a` / `image_01.*` / `live_01.*` / `comment_04_01.*`（序号是 1-based 的 index+1）
+- 文件名固定：单视频仍是 `video.mp4` / `video.m4s` / `video.gif` / `audio.m4a`；多视频/多 GIF 推文按 `index` 命名，如 `gif_01.gif` … `gif_06.gif`（序号是 1-based 的 index+1）；正文图 `image_01.*` / `live_01.*`，评论图 `comment_04_01.*`
 
 ## doctor --json
 

@@ -14,7 +14,10 @@ export function humanProbe(data) {
   if (data.stats) {
     lines.push(`数据: 赞 ${data.stats.like} 评 ${data.stats.comment} 转 ${data.stats.share} 藏 ${data.stats.collect}`)
   }
-  if (data.video) {
+  if (data.videos?.length > 1) {
+    const kinds = data.videos.map((v, index) => `${index}:${v.gif ? 'gif' : 'video'}`).join(' ')
+    lines.push(`视频(${data.videos.length}): ${kinds}`)
+  } else if (data.video) {
     lines.push(`视频: ${data.video.width ?? '?'}x${data.video.height ?? '?'} ${data.video.duration ? `${data.video.duration}s` : ''} ${data.video.quality?.label ?? ''}`.trim())
   }
   if (data.images?.length) {

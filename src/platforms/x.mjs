@@ -17,7 +17,7 @@ function resolutionFromUrl(url) {
 }
 
 function pickMp4(variants) {
-  const mp4s = variants.filter((v) => /mp4/i.test(v.type ?? v.container ?? '') && (v.src ?? v.url))
+  const mp4s = (variants ?? []).filter((v) => /mp4/i.test(v.type ?? v.container ?? v.content_type ?? '') && (v.src ?? v.url))
   if (!mp4s.length) return []
   const scored = mp4s
     .map((v) => {
@@ -30,32 +30,57 @@ function pickMp4(variants) {
   return scored
 }
 
-export function normalizeSyndication(d) {
-  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, '推文不存在或已删除')
-  const variants = d.video?.variants ?? []
-  const ranked = pickMp4(variants)
-  let video = null
-  if (ranked.length) {
-    const best = ranked[0]
-    const aspect = d.video?.aspectRatio ?? []
-    video = {
-      url: best.url,
-      backupUrls: ranked.slice(1).map((x) => x.url),
-      width: best.res?.width ?? null,
-      height: best.res?.height ?? null,
-      duration: d.video?.durationMs ? Math.round(d.video.durationMs / 100) / 10 : null,
-      gif: d.video?.contentType === 'gif',
-      poster: d.video?.poster ?? null,
-    }
+function normalizeSyndicationVideo(m) {
+  if (!m) return null
+  const ranked = pickMp4(m.variants ?? m.video_info?.variants)
+  if (!ranked.length) return null
+  const best = ranked[0]
+  const res = best.res ?? resolutionFromUrl(best.url)
+  const info = m.original_info ?? {}
+  const durationMs = m.durationMs ?? m.video_info?.duration_millis
+  return {
+    url: best.url,
+    backupUrls: ranked.slice(1).map((x) => x.url),
+    width: m.width ?? info.width ?? res?.width ?? null,
+    height: m.height ?? info.height ?? res?.height ?? null,
+    duration: durationMs > 0 ? Math.round(durationMs / 100) / 10 : null,
+    gif: m.type === 'animated_gif' || m.contentType === 'gif' || m.content_type === 'video/gif',
+    poster: m.poster ?? m.media_url_https ?? null,
   }
-  const images = (d.photos ?? []).map((p, index) => ({
+}
+
+function normalizeSyndicationPhoto(p, index) {
+  const raw = p.media_url_https ?? p.url ?? null
+  const info = p.original_info ?? {}
+  return {
     index,
     kind: 'image',
-    url: p.url ? (p.url.includes('?') ? p.url : `${p.url}?name=orig`) : null,
+    url: raw ? (raw.includes('?') ? raw : `${raw}?name=orig`) : null,
     liveVideo: null,
-    width: p.width ?? null,
-    height: p.height ?? null,
-  }))
+    width: p.width ?? info.width ?? null,
+    height: p.height ?? info.height ?? null,
+  }
+}
+
+export function normalizeSyndication(d) {
+  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, '推文不存在或已删除')
+  // mediaDetails 才包含全部附件；video 只反映第一段动画/视频，多 GIF 推文会因此丢图。
+  const details = Array.isArray(d.mediaDetails) ? d.mediaDetails : []
+  let videos = details
+    .filter((m) => m.type === 'animated_gif' || m.type === 'video')
+    .map(normalizeSyndicationVideo)
+    .filter(Boolean)
+  let images = details
+    .filter((m) => m.type === 'photo')
+    .map(normalizeSyndicationPhoto)
+  // 兼容不含 mediaDetails 的旧接口响应 / 离线夹具。
+  if (!videos.length && d.video) {
+    const video = normalizeSyndicationVideo(d.video)
+    if (video) videos = [video]
+  }
+  if (!images.length) images = (d.photos ?? []).map(normalizeSyndicationPhoto)
+  images = images.map((p, index) => ({ ...p, index }))
+  const video = videos[0] ?? null
   return {
     platform: 'x',
     type: video ? 'video' : images.length ? 'gallery' : 'unknown',
@@ -69,6 +94,7 @@ export function normalizeSyndication(d) {
       collect: 0,
     },
     video,
+    videos,
     images,
     comments: null,
   }
@@ -79,21 +105,22 @@ export function normalizeFx(f) {
   if (!t || !t.id) throw new HarvestError(EXIT.UNSUPPORTED, '推文不存在或已删除')
   const media = t.media?.all ?? []
   const vids = media.filter((m) => m.type === 'video' || m.type === 'gif')
-  let video = null
-  if (vids.length) {
-    const v = vids[0]
-    const ranked = pickMp4((v.formats ?? []).map((x) => ({ url: x.url, container: x.container, bitrate: x.bitrate })))
+  const videos = vids.map((v) => {
+    const ranked = pickMp4(v.formats ?? v.variants)
     const url = ranked[0]?.url ?? v.url
-    video = {
+    if (!url) return null
+    const res = ranked[0]?.res
+    return {
       url,
       backupUrls: ranked.slice(1).map((x) => x.url),
-      width: v.width ?? null,
-      height: v.height ?? null,
+      width: v.width ?? res?.width ?? null,
+      height: v.height ?? res?.height ?? null,
       duration: v.duration ? Math.round(v.duration * 10) / 10 : null,
       gif: v.type === 'gif',
       poster: v.thumbnail_url ?? null,
     }
-  }
+  }).filter(Boolean)
+  const video = videos[0] ?? null
   const images = media
     .filter((m) => m.type === 'photo')
     .map((m, index) => ({
@@ -117,6 +144,7 @@ export function normalizeFx(f) {
       collect: t.bookmarks ?? 0,
     },
     video,
+    videos,
     images,
     comments: null,
   }

@@ -1,0 +1,111 @@
+{
+ "code": 200,
+ "message": "OK",
+ "tweet": {
+  "url": "https://x.com/ShenXian406/status/2133606675089436843",
+  "id": "2133606675089436843",
+  "text": "送给你们了",
+  "likes": 78,
+  "replies": 5,
+  "retweets": 14,
+  "bookmarks": 45,
+  "author": {
+   "name": "神闲",
+   "screen_name": "ShenXian406"
+  },
+  "media": {
+   "all": [
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3k0bYAE2B9U.mp4",
+     "width": 330,
+     "height": 330,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3k0bYAE2B9U.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3k0bYAE2B9U.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    },
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3kxbQAAXF3L.mp4",
+     "width": 240,
+     "height": 240,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kxbQAAXF3L.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3kxbQAAXF3L.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    },
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3kzbYAEiDCh.mp4",
+     "width": 300,
+     "height": 300,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kzbYAEiDCh.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3kzbYAEiDCh.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    },
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3kxagAAbHLn.mp4",
+     "width": 480,
+     "height": 480,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kxagAAbHLn.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3kxagAAbHLn.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    },
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3knbAAAXr5v.mp4",
+     "width": 240,
+     "height": 240,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3knbAAAXr5v.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3knbAAAXr5v.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    },
+    {
+     "type": "gif",
+     "url": "https://video.twimg.com/tweet_video/HZwX3kzbAAAR-Fm.mp4",
+     "width": 264,
+     "height": 260,
+     "duration": 0,
+     "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kzbAAAR-Fm.jpg",
+     "formats": [
+      {
+       "url": "https://video.twimg.com/tweet_video/HZwX3kzbAAAR-Fm.mp4",
+       "bitrate": 0,
+       "container": "mp4"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

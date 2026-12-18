@@ -79,7 +79,7 @@ node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json
 
 ```bash
 npm install
-npm test          # 43 个离线单测（fixtures 回放 + CLI 退出码 + cookie 向导 + 登录状态机 mock）
+npm test          # 53 个离线单测（fixtures 回放 + CLI 退出码 + cookie 向导 + 登录状态机 mock）
 npm run build     # esbuild → dist/harvest.mjs
 npm run check     # 扫描 cookie 样式串 / 本机绝对路径
 ```

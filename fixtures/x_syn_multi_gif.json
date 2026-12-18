@@ -1,0 +1,169 @@
+{
+ "__typename": "Tweet",
+ "id_str": "2133606675089436843",
+ "text": "送给你们了 https://t.co/8yZiQSrl9M",
+ "favorite_count": 78,
+ "conversation_count": 5,
+ "user": {
+  "name": "神闲",
+  "screen_name": "ShenXian406"
+ },
+ "photos": [],
+ "video": {
+  "aspectRatio": [
+   1,
+   1
+  ],
+  "contentType": "gif",
+  "durationMs": 0,
+  "mediaAvailability": {
+   "status": "available"
+  },
+  "poster": "https://pbs.twimg.com/tweet_video_thumb/HZwX3k0bYAE2B9U.jpg",
+  "variants": [
+   {
+    "type": "video/mp4",
+    "src": "https://video.twimg.com/tweet_video/HZwX3k0bYAE2B9U.mp4"
+   }
+  ],
+  "videoId": {
+   "type": "tweet",
+   "id": "2133606675089436843"
+  },
+  "viewCount": 0
+ },
+ "mediaDetails": [
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3k0bYAE2B9U.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 330,
+    "width": 330
+   },
+   "video_info": {
+    "aspect_ratio": [
+     1,
+     1
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3k0bYAE2B9U.mp4"
+     }
+    ]
+   }
+  },
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kxbQAAXF3L.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 240,
+    "width": 240
+   },
+   "video_info": {
+    "aspect_ratio": [
+     1,
+     1
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3kxbQAAXF3L.mp4"
+     }
+    ]
+   }
+  },
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kzbYAEiDCh.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 300,
+    "width": 300
+   },
+   "video_info": {
+    "aspect_ratio": [
+     1,
+     1
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3kzbYAEiDCh.mp4"
+     }
+    ]
+   }
+  },
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kxagAAbHLn.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 480,
+    "width": 480
+   },
+   "video_info": {
+    "aspect_ratio": [
+     1,
+     1
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3kxagAAbHLn.mp4"
+     }
+    ]
+   }
+  },
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3knbAAAXr5v.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 240,
+    "width": 240
+   },
+   "video_info": {
+    "aspect_ratio": [
+     1,
+     1
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3knbAAAXr5v.mp4"
+     }
+    ]
+   }
+  },
+  {
+   "type": "animated_gif",
+   "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HZwX3kzbAAAR-Fm.jpg",
+   "original_info": {
+    "focus_rects": [],
+    "height": 260,
+    "width": 264
+   },
+   "video_info": {
+    "aspect_ratio": [
+     66,
+     65
+    ],
+    "variants": [
+     {
+      "bitrate": 0,
+      "content_type": "video/mp4",
+      "url": "https://video.twimg.com/tweet_video/HZwX3kzbAAAR-Fm.mp4"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -86,50 +86,57 @@ export async function fetch(input, opts = {}, cookies = {}) {
 
   if (!opts.dryRun) fs.mkdirSync(dir, { recursive: true })
 
-  // 视频
-  if (want.video && data.video?.url) {
-    const base = path.join(dir, 'video')
-    const isGif = Boolean(data.video.gif)
+  // 视频（X 一条推文可含多个 GIF/视频，videos 保留完整列表；单视频仍使用 video）
+  const videos = (Array.isArray(data.videos) && data.videos.length ? data.videos : data.video ? [data.video] : []).filter((v) => v?.url)
+  const multiVideo = videos.length > 1
+  for (let i = 0; want.video && i < videos.length; i++) {
+    const item = videos[i]
+    const index = multiVideo ? i : 0
+    const isGif = Boolean(item.gif)
+    const stem = multiVideo ? `${isGif ? 'gif' : 'video'}_${pad(i)}` : 'video'
+    const base = path.join(dir, stem)
     if (opts.dryRun) {
-      const s = await probeSize(data.video.url, { headers })
-      files.push({ kind: isGif ? 'gif' : 'video', index: 0, path: null, bytes: s.bytes, url: data.video.url })
-    } else {
-      const v = await downloadFirst(base, [data.video.url, ...(data.video.backupUrls ?? [])], { headers: mediaHeaders })
-      const res = { kind: 'video', index: 0, path: v.path, bytes: v.bytes }
-      let videoPath = v.path
-      // X 的 GIF 实际是无音轨 mp4：默认转成真 GIF（--no-gif 可关掉）
-      if (isGif && opts.gif !== false) {
-        const gifPath = path.join(dir, 'video.gif')
-        if (convertToGif(videoPath, gifPath)) {
-          fs.rmSync(videoPath, { force: true })
-          res.kind = 'gif'
-          res.path = gifPath
-          res.bytes = fs.statSync(gifPath).size
-          res.converted = true
-          videoPath = gifPath
-        } else {
-          res.gif = false
-          process.stderr.write('提示: 没有 ffmpeg，保留 mp4 原样（未转 GIF）\n')
-        }
-      }
-      if (data.video.audio?.url) {
-        const a = await downloadFirst(path.join(dir, 'audio'), [data.video.audio.url, ...(data.video.audio.backupUrls ?? [])], { headers: mediaHeaders })
-        const merged = path.join(dir, 'video.mp4')
-        if (mergeVideoAudio(videoPath, a.path, merged)) {
-          fs.rmSync(videoPath, { force: true })
-          fs.rmSync(a.path, { force: true })
-          res.path = merged
-          res.bytes = fs.statSync(merged).size
-          res.merged = true
-          videoPath = merged
-        } else {
-          res.merged = false
-          res.audioPath = a.path
-          files.push({ kind: 'audio', index: 0, path: a.path, bytes: a.bytes })
-        }
-      }
-      files.push(res)
+      const s = await probeSize(item.url, { headers })
+      files.push({ kind: isGif ? 'gif' : 'video', index, path: null, bytes: s.bytes, url: item.url })
+      continue
     }
+    const v = await downloadFirst(base, [item.url, ...(item.backupUrls ?? [])], { headers: mediaHeaders })
+    const res = { kind: 'video', index, path: v.path, bytes: v.bytes }
+    let videoPath = v.path
+    // X 的 GIF 实际是无音轨 mp4：默认转成真 GIF（--no-gif 可关掉）
+    if (isGif && opts.gif !== false) {
+      const gifPath = path.join(dir, `${stem}.gif`)
+      if (convertToGif(videoPath, gifPath)) {
+        fs.rmSync(videoPath, { force: true })
+        res.kind = 'gif'
+        res.path = gifPath
+        res.bytes = fs.statSync(gifPath).size
+        res.converted = true
+        videoPath = gifPath
+      } else {
+        res.gif = false
+        process.stderr.write('提示: 没有 ffmpeg，保留 mp4 原样（未转 GIF）\n')
+      }
+    }
+    if (item.audio?.url) {
+      const a = await downloadFirst(path.join(dir, multiVideo ? `audio_${pad(i)}` : 'audio'), [item.audio.url, ...(item.audio.backupUrls ?? [])], { headers: mediaHeaders })
+      const merged = path.join(dir, multiVideo ? `${stem}.mp4` : 'video.mp4')
+      if (mergeVideoAudio(videoPath, a.path, merged)) {
+        if (path.resolve(videoPath) !== path.resolve(merged)) fs.rmSync(videoPath, { force: true })
+        fs.rmSync(a.path, { force: true })
+        res.kind = 'video'
+        res.path = merged
+        res.bytes = fs.statSync(merged).size
+        res.merged = true
+        delete res.converted
+        videoPath = merged
+      } else {
+        res.merged = false
+        res.audioPath = a.path
+        files.push({ kind: 'audio', index, path: a.path, bytes: a.bytes })
+      }
+    }
+    files.push(res)
   }
 
   // 正文图片
