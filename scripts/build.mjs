@@ -25,7 +25,7 @@ const result = await build({
   logLevel: 'info',
 })
 
-fs.chmodSync(outfile, 0o755)
+// 不 chmod：dist 经 GitHub App 快照推送时执行位会丢失，chmod 会让 CI 的 dist 同步检查因 mode 差异误报
 const size = fs.statSync(outfile).size
 console.log(`dist/harvest.mjs  ${(size / 1024 / 1024).toFixed(2)} MB`)
 if (result.errors.length) process.exit(1)
