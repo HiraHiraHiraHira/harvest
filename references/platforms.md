@@ -34,11 +34,11 @@
 
 - 所有下载都走系统 `fetch`，30s 超时、3 次退避重试；非 2xx/206 直接算失败
 - 输出目录 `<out>/<platform>_<id>/`；同名文件会覆盖
-- `HARVEST_PROXY` 走 amagi 的 axios 代理（下载走 fetch，不走代理）
+- `HARVEST_PROXY` 对解析（amagi/axios）与下载（fetch dispatcher）全链路生效，支持 http/https（含账号密码）与 socks4/5
 
 ## X（x / twitter）
 
-- **不需要 cookie**：先用官方 syndication（`cdn.syndication.twimg.com/tweet-result?id=<id>&token=<算出来的>`），失败再回退 fxtwitter（`api.fxtwitter.com/status/<id>`，第三方，只发公开链接）
+- **不需要 cookie**：先用官方 syndication（`cdn.syndication.twimg.com/tweet-result?id=<id>&token=<算出来的>`），失败再回退 fxtwitter（`api.fxtwitter.com/status/<id>`，第三方，只发公开链接；`--no-fx` / `HARVEST_NO_FX` 可禁用）
 - URL：`x.com|twitter.com/<user>/status/<id>`、`/i/status/<id>`、带 `/video/1` `/photo/1` 后缀；`t.co` 短链走 `expandShortLink`（注意短链展开用精简 UA：桌面 Chrome UA 会让 t.co 返回 200 过渡页而不是 301）
 - 类型：有视频/动画 → `type: video`（`gif: true` 表示 X 的 GIF，实际是无音轨 mp4）；只有图片 → `type: gallery`
 - **多 GIF**：syndication 的顶层 `video` 只给第一段，必须读 `mediaDetails[]`（`animated_gif` / `video` / `photo`）；fxtwitter 则读 `media.all[]`。归一化后的 `videos[]` 保留全部动画/视频（`video` 仍指向第一个，兼容旧调用），下载时逐个处理，多 GIF 输出 `gif_01.gif`、`gif_02.gif` …

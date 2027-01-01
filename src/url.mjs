@@ -1,4 +1,5 @@
 import { HarvestError, EXIT } from './errors.mjs'
+import { proxyFetch } from './proxy.mjs'
 
 const SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com|t\.co)$/i
 
@@ -87,9 +88,10 @@ export async function expandShortLink(urlStr, maxHops = 6) {
   for (let i = 0; i < maxHops; i++) {
     let res
     try {
-      res = await fetch(current, {
+      res = await proxyFetch(current, {
         method: 'GET',
         redirect: 'manual',
+        signal: AbortSignal.timeout(20000),
         // 不带完整浏览器 UA：t.co 对桌面 Chrome UA 会返回 200 过渡页而不是 301
         headers: { 'User-Agent': 'Mozilla/5.0' },
       })
@@ -121,7 +123,7 @@ export async function identify(input) {
   const first = parseLink(input)
   if (first && first.id) return first
   const shortUrl = first?.shortUrl ?? extractUrl(input)
-  if (!shortUrl) throw new HarvestError(EXIT.UNSUPPORTED, '没找到能识别的链接（支持抖音 / B站 / 小红书）')
+  if (!shortUrl) throw new HarvestError(EXIT.UNSUPPORTED, '没找到能识别的链接（支持抖音 / B站 / 小红书 / X）')
   if (!isShortLink(shortUrl)) throw new HarvestError(EXIT.UNSUPPORTED, `不支持的链接: ${shortUrl}`)
   const finalUrl = await expandShortLink(shortUrl)
   const target = parseLink(finalUrl)

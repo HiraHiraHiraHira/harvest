@@ -44,5 +44,9 @@ export function humanFetch(result) {
     const label = f.kind === 'comment' ? `comment#${f.comment}.${f.index}` : `${f.kind}#${f.index}`
     lines.push(`  ${label}  ${f.bytes ?? '?'}B  ${f.path ?? '(dry-run)'}`)
   }
+  for (const f of result.failures ?? []) {
+    lines.push(`  失败 ${f.kind}#${f.index ?? ''}: ${f.error}`)
+  }
+  if (result.infoPath) lines.push(`清单: ${result.infoPath}`)
   return lines.join('\n')
 }

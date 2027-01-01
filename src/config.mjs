@@ -1,15 +1,18 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { axiosProxyConfig, proxyFromEnv } from './proxy.mjs'
+import { EXIT, HarvestError } from './errors.mjs'
 
 export const PLATFORMS = ['douyin', 'bilibili', 'xiaohongshu']
 
 export const DEFAULT_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
 
 export function expandHome(p) {
   if (!p) return p
-  if (p.startsWith('~')) return path.join(os.homedir(), p.slice(1))
+  if (p === '~') return os.homedir()
+  if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2))
   return p
 }
 
@@ -54,21 +57,22 @@ export function loadCookies({ kkkConfig } = {}) {
   return cookies
 }
 
+export function requestTimeoutMs() {
+  const raw = process.env.HARVEST_TIMEOUT
+  if (raw == null || raw === '') return 30000
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new HarvestError(EXIT.ERROR, `HARVEST_TIMEOUT 必须是正数毫秒，收到: ${raw}`)
+  }
+  return n
+}
+
 export function requestConfig() {
-  const cfg = {
-    timeout: Number(process.env.HARVEST_TIMEOUT || 30000),
+  return {
+    timeout: requestTimeoutMs(),
     headers: { 'User-Agent': process.env.HARVEST_UA || DEFAULT_UA },
+    ...axiosProxyConfig(proxyFromEnv()),
   }
-  const proxy = process.env.HARVEST_PROXY
-  if (proxy) {
-    const u = new URL(proxy)
-    cfg.proxy = {
-      protocol: u.protocol.replace(':', ''),
-      host: u.hostname,
-      port: Number(u.port || (u.protocol === 'https:' ? 443 : 80)),
-    }
-  }
-  return cfg
 }
 
 export function configDir() {

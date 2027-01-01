@@ -4,7 +4,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `ok` | boolean | 恒为 true（失败走 stderr + 退出码） |
+| `ok` | boolean | 全部成功为 true；部分文件失败为 false（见 `failures`，退出码 5）；整批失败走 stderr + 退出码 |
 | `platform` | `douyin \| bilibili \| xiaohongshu \| x` | 平台 |
 | `type` | `video \| gallery \| slides \| article \| opus` | 作品形态 |
 | `id` | string | aweme_id / bvid / note_id / opus_id |
@@ -32,12 +32,15 @@
     { "kind": "video", "index": 0, "path": "/abs/.../video.mp4", "bytes": 30217533, "merged": true },
     { "kind": "image", "index": 0, "path": "/abs/.../image_01.jpg", "bytes": 117318 },
     { "kind": "comment", "comment": 3, "index": 0, "path": "/abs/.../comment_04_01.webp", "bytes": 14298 }
-  ]
+  ],
+  "failures": [],              // 单个文件失败不整批中断；非空时 ok=false、退出码 5
+  "infoPath": "/abs/out/douyin_7614.../info.json"  // 元数据清单，--no-info 时为 null
 }
 ```
 
 - `kind`: `video | gif | audio | image | live | liveVideo | comment`
-- `--dry-run` 时 `path` 为 `null`，`bytes` 为探测到的大小（可能为 null）
+- `--dry-run` 时 `path` 为 `null`，`bytes` 为探测到的大小（可能为 null），且不写 `info.json`
+- 批量（多链接 / `--batch`）返回 `{ ok, results: [<单条 fetch 结果>], failures: [{input, error, exitCode}] }`
 - 文件名固定：单视频仍是 `video.mp4` / `video.m4s` / `video.gif` / `audio.m4a`；多视频/多 GIF 推文按 `index` 命名，如 `gif_01.gif` … `gif_06.gif`（序号是 1-based 的 index+1）；正文图 `image_01.*` / `live_01.*`，评论图 `comment_04_01.*`
 
 ## doctor --json
@@ -45,7 +48,7 @@
 ```jsonc
 {
   "ok": false,                 // 任一平台缺 cookie / node 过旧 / live 校验失败时为 false（退出码 2）
-  "version": "0.2.0",
+  "version": "0.4.0",
   "node": "24.19.0",
   "nodeOk": true,
   "config": { "path": "…/cookies.json", "exists": false, "mode": null },
@@ -59,7 +62,7 @@
 }
 ```
 
-- 已配置时 `cookies[p] = { present: true, length, preview }`；`--live` 再加 `live: "ok" | "fail: …"`，失败时附 `next`。`--live` 打的是各平台真实登录态接口（B站 `loginStatus.isLogin` / 抖音 `checkDouyinLoginState` / 小红书 `user/me.guest`），不是公开的 emoji 接口。
+- 已配置时 `cookies[p] = { present: true, length }（不输出 cookie 内容预览）`；`--live` 再加 `live: "ok" | "fail: …"`，失败时附 `next`。`--live` 打的是各平台真实登录态接口（B站 `loginStatus.isLogin` / 抖音 `checkDouyinLoginState` / 小红书 `user/me.guest`），不是公开的 emoji 接口。
 
 ## login --json（start / poll / answer）
 

@@ -2,19 +2,18 @@
 import fs from 'node:fs'
 import readline from 'node:readline/promises'
 import { EXIT, HarvestError } from './errors.mjs'
-import { configFileInfo, detectKkkConfig, loadCookies, nextActionFor, PLATFORMS, requestConfig } from './config.mjs'
-import { checkCookieLive } from './client.mjs'
-import { fetch as runFetch, probe as runProbe } from './core.mjs'
-import { answerLogin, cookieSet, PLATFORM_LABEL, pollLogin, startLogin, watchLogin } from './login.mjs'
+import { configFileInfo, detectKkkConfig, loadCookies, nextActionFor, PLATFORMS } from './config.mjs'
+import { VERSION } from './version.mjs'
+import { proxyFromEnv, publicProxy } from './proxy.mjs'
+const PLATFORM_LABEL = { douyin: '抖音', bilibili: 'B站', xiaohongshu: '小红书' }
 import { humanFetch, humanProbe, log, printJson } from './out.mjs'
 
-const VERSION = '0.3.0'
-
-const HELP = `harvest ${VERSION} — 抖音 / B站 / 小红书 解析与下载
+const HELP = `harvest ${VERSION} — 抖音 / B站 / 小红书 / X 解析与下载
 
 用法:
   harvest probe <链接或分享文本> [选项]
-  harvest fetch <链接或分享文本> --out <目录> [选项]
+  harvest fetch <链接...> --out <目录> [选项]     可传多个链接批量下载
+  harvest fetch --batch <文件> --out <目录>       从文件逐行读链接批量下载
   harvest doctor [--live] [--json]
   harvest login <platform>                阻塞式扫码向导（人在终端直接跑，最省事）
   harvest login start <platform> --json   两阶段扫码（agent 用）：取二维码，输出 pngPath + terminalQr
@@ -44,6 +43,11 @@ fetch 选项:
   --comment-image-index <j>  只取该评论的第 j 张图
   --live-photo           实况图同时下动态视频
   --no-gif               X 的 GIF 不转真 gif，保留原始 mp4（默认会转）
+  --no-fx                X 解析禁用 fxtwitter 第三方兜底（只走官方 syndication）
+  --concurrency <N>      图片并发下载数 1-16（默认 4）
+  --progress             下载时在 stderr 打印进度
+  --no-info              不写 info.json 元数据清单
+  --batch <文件>         从文件逐行读取链接批量 fetch（# 开头为注释）
   --dry-run              只探测大小，不落盘
 
 login / cookie 选项:
@@ -57,7 +61,9 @@ login / cookie 选项:
 环境变量:
   HARVEST_DOUYIN_COOKIE / HARVEST_BILIBILI_COOKIE / HARVEST_XIAOHONGSHU_COOKIE
   HARVEST_CONFIG         指定 cookies.json 路径（默认 ~/.config/harvest/cookies.json）
-  HARVEST_PROXY          代理，如 http://127.0.0.1:7890
+  HARVEST_PROXY          代理，如 http://127.0.0.1:7890 / socks5://127.0.0.1:1080（解析与下载全链路生效）
+  HARVEST_NO_FX          设为任意值时 X 解析禁用 fxtwitter 兜底
+  HARVEST_TIMEOUT        解析请求超时毫秒（默认 30000）
 
 退出码: 0 成功 / 1 通用错误 / 2 cookie 失效或缺失 / 3 触发风控 / 4 不支持或作品不存在 / 5 下载失败
 `
@@ -68,6 +74,10 @@ const BOOL_FLAGS = new Set([
   'videoOnly',
   'commentImages',
   'livePhoto',
+  'noGif',
+  'noFx',
+  'noInfo',
+  'progress',
   'dryRun',
   'live',
   'help',
@@ -78,30 +88,58 @@ const BOOL_FLAGS = new Set([
   'stdin',
   'resend',
 ])
-const NUM_FLAGS = new Set(['comments', 'replies', 'page', 'commentIndex', 'commentImageIndex'])
+const NUM_FLAGS = new Set(['comments', 'replies', 'page', 'commentIndex', 'commentImageIndex', 'concurrency'])
+const VALUE_FLAGS = new Set([
+  'comments', 'replies', 'page', 'commentIndex', 'commentImageIndex', 'concurrency',
+  'quality', 'kkkConfig', 'out', 'imageIndex', 'code', 'fromFile', 'batch',
+])
+const QUALITIES = new Set(['360p', '480p', '720p', '1080p', '1080p+', '1080p60', '4k'])
+const NUM_RANGES = {
+  comments: [0, 10000], replies: [0, 1000], page: [1, 10000],
+  commentIndex: [0, 100000], commentImageIndex: [0, 10000], concurrency: [1, 16],
+}
 
 function parseArgs(argv) {
   const flags = {}
   const positional = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a.startsWith('--')) {
-      // --images-only → imagesOnly，与内部选项名保持一致
-      const key = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
-      if (BOOL_FLAGS.has(key)) {
-        flags[key] = true
-      } else {
-        const val = argv[++i]
-        if (val === undefined) throw new HarvestError(EXIT.ERROR, `选项 --${a.slice(2)} 需要一个值`)
-        if (NUM_FLAGS.has(key)) {
-          const n = Number(val)
-          if (!Number.isFinite(n)) throw new HarvestError(EXIT.ERROR, `选项 --${a.slice(2)} 需要数字`)
-          flags[key] = n
-        } else {
-          flags[key] = val
-        }
+    if (!a.startsWith('--')) {
+      positional.push(a)
+      continue
+    }
+    const eq = a.indexOf('=')
+    const rawKey = eq === -1 ? a.slice(2) : a.slice(2, eq)
+    const inlineVal = eq === -1 ? undefined : a.slice(eq + 1)
+    const key = rawKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+    if (BOOL_FLAGS.has(key)) {
+      if (inlineVal === undefined || inlineVal === 'true') flags[key] = true
+      else if (inlineVal === 'false') flags[key] = false
+      else throw new HarvestError(EXIT.ERROR, `选项 --${rawKey} 是开关，不需要值（或写 --${rawKey}=true/false）`)
+      continue
+    }
+    if (!VALUE_FLAGS.has(key)) {
+      throw new HarvestError(EXIT.ERROR, `未知选项 --${rawKey}（运行 harvest --help 查看可用选项）`)
+    }
+    const val = inlineVal ?? argv[++i]
+    if (val === undefined || val.startsWith('--')) {
+      throw new HarvestError(EXIT.ERROR, `选项 --${rawKey} 需要一个值`)
+    }
+    if (NUM_FLAGS.has(key)) {
+      const n = Number(val)
+      const [min, max] = NUM_RANGES[key]
+      if (!Number.isInteger(n) || n < min || n > max) {
+        throw new HarvestError(EXIT.ERROR, `选项 --${rawKey} 需要 ${min}-${max} 的整数，收到: ${val}`)
       }
-    } else positional.push(a)
+      flags[key] = n
+    } else if (key === 'quality') {
+      if (!QUALITIES.has(val)) {
+        throw new HarvestError(EXIT.ERROR, `--quality 不支持: ${val}（可选: ${[...QUALITIES].join(' | ')}）`)
+      }
+      flags[key] = val
+    } else {
+      flags[key] = val
+    }
   }
   return { flags, positional }
 }
@@ -117,7 +155,7 @@ async function cmdDoctor(flags) {
     node: process.versions.node,
     nodeOk: nodeMajor >= 18,
     config: info,
-    proxy: requestConfig().proxy ?? null,
+    proxy: publicProxy(proxyFromEnv()),
     kkk,
     cookies: {},
     nextActions: {},
@@ -125,7 +163,7 @@ async function cmdDoctor(flags) {
   for (const p of PLATFORMS) {
     const cookie = cookies[p]
     report.cookies[p] = cookie
-      ? { present: true, length: cookie.length, preview: `${cookie.slice(0, 12)}...` }
+      ? { present: true, length: cookie.length }
       : { present: false, next: nextActionFor(p) }
     if (!cookie) report.nextActions[p] = nextActionFor(p)
   }
@@ -137,6 +175,7 @@ async function cmdDoctor(flags) {
     report.warning = '一个平台的 cookie 都没有配置'
   }
   if (flags.live) {
+    const { checkCookieLive } = await import('./client.mjs')
     for (const p of PLATFORMS) {
       if (!cookies[p]) continue
       try {
@@ -238,6 +277,7 @@ async function cmdCookie(flags, positional) {
     raw = await rl.question('粘贴整条 Cookie（输入不可隐藏，建议改用 --stdin 管道传入）> ')
     rl.close()
   }
+  const { cookieSet } = await import('./login.mjs')
   const result = await cookieSet(platform, raw, flags)
   if (flags.json) printJson(result)
   else printCookieSetResult(result)
@@ -258,6 +298,7 @@ async function cmdLogin(flags, positional) {
   } else {
     throw new HarvestError(EXIT.ERROR, `未知 login 用法: ${rawArgs.join(' ') || '(缺失)'}（可选: harvest login <platform> | start <platform> | poll <platform> | answer <platform> --code <验证码>，platform: ${PLATFORMS.join(' / ')}）`)
   }
+  const { answerLogin, pollLogin, startLogin, watchLogin } = await import('./login.mjs')
   if (sub === 'interactive') {
     // 阻塞向导给人直接看：stdout/stderr 都是终端文本
     const result = await watchLogin(platform, flags)
@@ -291,16 +332,18 @@ async function main() {
   if (cmd === 'login') return cmdLogin(flags, positional)
   if (cmd === 'cookie') return cmdCookie(flags, positional)
   if (cmd === 'probe' || cmd === 'fetch') {
-    const input = positional.slice(1).join(' ')
-    if (!input) throw new HarvestError(EXIT.ERROR, `${cmd} 需要一个链接`)
+    const { fetch: runFetch, fetchMany: runFetchMany, probe: runProbe } = await import('./core.mjs')
     const cookies = loadCookies({ kkkConfig: flags.kkkConfig })
     const opts = {
       comments: flags.comments ?? 0,
       replies: flags.replies ?? 0,
       page: flags.page,
       quality: flags.quality,
+      noFx: flags.noFx ?? false,
     }
     if (cmd === 'probe') {
+      const input = positional.slice(1).join(' ')
+      if (!input) throw new HarvestError(EXIT.ERROR, 'probe 需要一个链接')
       const { data } = await runProbe(input, opts, cookies)
       if (flags.json) printJson({ ok: true, ...data })
       else log(humanProbe(data))
@@ -308,9 +351,43 @@ async function main() {
     }
     const outDir = flags.out
     if (!outDir) throw new HarvestError(EXIT.ERROR, 'fetch 需要 --out <目录>')
-    const result = await runFetch(input, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false, gif: !flags.noGif }, cookies)
-    if (flags.json) printJson({ ok: true, dir: result.dir, probe: result.probe, files: result.files })
-    else log(humanFetch(result))
+    // 输入来源：--batch 文件逐行 / 多个链接参数 / 单条分享文本
+    let inputs
+    if (flags.batch) {
+      inputs = fs.readFileSync(flags.batch, 'utf8')
+        .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+      if (!inputs.length) throw new HarvestError(EXIT.ERROR, `--batch 文件里没有链接: ${flags.batch}`)
+    } else {
+      const args = positional.slice(1)
+      if (!args.length) throw new HarvestError(EXIT.ERROR, 'fetch 需要一个链接（或 --batch <文件>）')
+      const looksLikeLink = (t) => /^https?:\/\//i.test(t) || /^BV[0-9A-Za-z]{10}$/.test(t)
+      inputs = args.length > 1 && args.every(looksLikeLink) ? args : [args.join(' ')]
+    }
+    const fetchOpts = {
+      ...opts, ...flags, out: outDir,
+      livePhoto: flags.livePhoto ?? false,
+      gif: !flags.noGif,
+    }
+    if (inputs.length === 1) {
+      const result = await runFetch(inputs[0], fetchOpts, cookies)
+      if (flags.json) printJson({ ok: result.failures.length === 0, dir: result.dir, probe: result.probe, files: result.files, failures: result.failures, infoPath: result.infoPath ?? null })
+      else log(humanFetch(result))
+      if (result.failures.length) process.exitCode = EXIT.DOWNLOAD
+      return
+    }
+    const { results, failures } = await runFetchMany(inputs, fetchOpts, cookies)
+    if (flags.json) {
+      printJson({
+        ok: failures.length === 0 && results.every((r) => r.failures.length === 0),
+        results: results.map((r) => ({ dir: r.dir, probe: r.probe, files: r.files, failures: r.failures, infoPath: r.infoPath ?? null })),
+        failures,
+      })
+    } else {
+      for (const r of results) log(humanFetch(r))
+      for (const f of failures) log(`失败: ${f.input} — ${f.error}`)
+      log(`批量完成: 成功 ${results.length}/${inputs.length}`)
+    }
+    if (failures.length || results.some((r) => r.failures.length)) process.exitCode = EXIT.DOWNLOAD
     return
   }
   throw new HarvestError(EXIT.ERROR, `未知命令: ${cmd}\n\n${HELP}`)

@@ -1,13 +1,15 @@
 {
   "name": "harvest",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Portable Agent Skill + CLI: parse and download media from Douyin, Bilibili and Xiaohongshu",
+  "description": "Portable Agent Skill + CLI: parse and download media from Douyin, Bilibili, Xiaohongshu and X",
   "keywords": [
     "agent-skills",
     "douyin",
     "bilibili",
     "xiaohongshu",
+    "twitter",
+    "x",
     "downloader"
   ],
   "type": "module",
@@ -26,7 +28,10 @@
   },
   "dependencies": {
     "@ikenxuan/amagi": "7.0.0-beta.13",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "socks": "^2.8.11",
+    "socks-proxy-agent": "^8.0.5",
+    "undici": "^6.29.2"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

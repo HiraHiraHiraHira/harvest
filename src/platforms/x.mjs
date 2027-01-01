@@ -1,4 +1,5 @@
-import { DEFAULT_UA } from '../config.mjs'
+import { DEFAULT_UA, requestTimeoutMs } from '../config.mjs'
+import { proxyFetch } from '../proxy.mjs'
 import { EXIT, HarvestError } from '../errors.mjs'
 
 // X 无需 cookie：先走官方 syndication 接口，失败再退到 fxtwitter（第三方，只发公开链接）
@@ -150,9 +151,28 @@ export function normalizeFx(f) {
   }
 }
 
+async function fetchJson(url, label) {
+  const timeoutMs = requestTimeoutMs()
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  let res
+  try {
+    res = await proxyFetch(url, {
+      headers: { 'User-Agent': DEFAULT_UA, Accept: 'application/json' },
+      signal: ctrl.signal,
+    })
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new HarvestError(EXIT.DOWNLOAD, `${label} 请求超时（${timeoutMs}ms）`)
+    throw new HarvestError(EXIT.DOWNLOAD, `${label} 请求失败: ${err.message}`)
+  } finally {
+    clearTimeout(timer)
+  }
+  return res
+}
+
 async function fetchSyndication(id) {
   const url = `${SYNDICATION}?id=${id}&lang=en&token=${tokenFor(id)}`
-  const res = await fetch(url, { headers: { 'User-Agent': DEFAULT_UA, Accept: 'application/json' } })
+  const res = await fetchJson(url, 'syndication')
   if (!res.ok) {
     const err = new HarvestError(res.status === 401 || res.status === 403 ? EXIT.AUTH : EXIT.UNSUPPORTED, `syndication HTTP ${res.status}`)
     throw err
@@ -163,7 +183,7 @@ async function fetchSyndication(id) {
 }
 
 async function fetchFx(id) {
-  const res = await fetch(`${FXTWITTER}/${id}`, { headers: { 'User-Agent': DEFAULT_UA, Accept: 'application/json' } })
+  const res = await fetchJson(`${FXTWITTER}/${id}`, 'fxtwitter')
   if (!res.ok) {
     throw new HarvestError([401, 403].includes(res.status) ? EXIT.AUTH : EXIT.UNSUPPORTED, `fxtwitter HTTP ${res.status}`)
   }
@@ -172,12 +192,16 @@ async function fetchFx(id) {
   return data
 }
 
-export async function probe(_fetcher, target, _opts = {}) {
+export async function probe(_fetcher, target, opts = {}) {
   let firstErr = null
   try {
     return normalizeSyndication(await fetchSyndication(target.id))
   } catch (err) {
     firstErr = err
+  }
+  if (opts.noFx || process.env.HARVEST_NO_FX) {
+    const code = firstErr?.exitCode === EXIT.AUTH ? EXIT.AUTH : EXIT.UNSUPPORTED
+    throw new HarvestError(code, `X 推文解析失败（已禁用 fxtwitter 兜底）: ${firstErr?.message ?? ''}`)
   }
   try {
     return normalizeFx(await fetchFx(target.id))

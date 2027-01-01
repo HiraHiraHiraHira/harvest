@@ -10,7 +10,10 @@ const outfile = path.join(root, 'dist/harvest.mjs')
 
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true })
 
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+
 const result = await build({
+  define: { __HARVEST_VERSION__: JSON.stringify(pkg.version) },
   entryPoints: [entry],
   outfile,
   bundle: true,

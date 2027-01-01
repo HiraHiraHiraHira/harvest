@@ -49,6 +49,408 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// src/proxy.mjs
+import tls from "node:tls";
+import { createRequire } from "node:module";
+function parseProxy(raw) {
+  if (!raw) return null;
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new HarvestError(EXIT.ERROR, `HARVEST_PROXY \u4E0D\u662F\u5408\u6CD5 URL: ${raw}\uFF08\u4F8B: http://127.0.0.1:7890 \u6216 socks5://127.0.0.1:1080\uFF09`);
+  }
+  if (!(u.protocol in DEFAULT_PORTS)) {
+    throw new HarvestError(EXIT.ERROR, `HARVEST_PROXY \u4E0D\u652F\u6301\u7684\u534F\u8BAE ${u.protocol}\uFF08\u652F\u6301 http/https/socks4/socks5\uFF09`);
+  }
+  if (!u.hostname) throw new HarvestError(EXIT.ERROR, "HARVEST_PROXY \u7F3A\u5C11\u4E3B\u673A\u540D");
+  const port = u.port ? Number(u.port) : DEFAULT_PORTS[u.protocol];
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new HarvestError(EXIT.ERROR, `HARVEST_PROXY \u7AEF\u53E3\u4E0D\u5408\u6CD5: ${u.port}`);
+  }
+  return {
+    protocol: u.protocol.replace(":", ""),
+    host: u.hostname,
+    port,
+    username: u.username ? decodeURIComponent(u.username) : null,
+    password: u.password ? decodeURIComponent(u.password) : null,
+    socksType: SOCKS_TYPES[u.protocol] ?? null,
+    // 给 undici ProxyAgent / socks-proxy-agent 用的完整 URL（含认证）
+    url: u.href
+  };
+}
+function proxyFromEnv() {
+  return parseProxy(process.env.HARVEST_PROXY || "");
+}
+function publicProxy(proxy) {
+  if (!proxy) return null;
+  return { protocol: proxy.protocol, host: proxy.host, port: proxy.port, auth: Boolean(proxy.username) };
+}
+function axiosProxyConfig(proxy) {
+  if (!proxy) return {};
+  if (proxy.socksType) {
+    const { SocksProxyAgent } = require2("socks-proxy-agent");
+    const agent = new SocksProxyAgent(proxy.url);
+    return { proxy: false, httpAgent: agent, httpsAgent: agent };
+  }
+  const cfg2 = { protocol: proxy.protocol, host: proxy.host, port: proxy.port };
+  if (proxy.username) cfg2.auth = { username: proxy.username, password: proxy.password ?? "" };
+  return { proxy: cfg2 };
+}
+function socksDispatcher(proxy) {
+  const { Agent } = require2("undici");
+  const { SocksClient } = require2("socks");
+  return new Agent({
+    connect(opts, callback) {
+      const host = opts.hostname || opts.host;
+      const port = Number(opts.port) || (opts.protocol === "https:" ? 443 : 80);
+      SocksClient.createConnection({
+        proxy: {
+          host: proxy.host,
+          port: proxy.port,
+          type: proxy.socksType,
+          userId: proxy.username ?? void 0,
+          password: proxy.password ?? void 0
+        },
+        command: "connect",
+        destination: { host, port },
+        timeout: 3e4
+      }).then(({ socket }) => {
+        if (opts.protocol !== "https:") {
+          callback(null, socket);
+          return;
+        }
+        const secure = tls.connect({
+          socket,
+          servername: opts.servername || host,
+          ALPNProtocols: ["http/1.1"]
+        });
+        secure.once("secureConnect", () => callback(null, secure));
+        secure.once("error", (err) => callback(err, null));
+      }).catch((err) => callback(err, null));
+    }
+  });
+}
+function fetchDispatcher(proxy = proxyFromEnv()) {
+  if (!proxy) return void 0;
+  if (cachedKey === proxy.url && cachedDispatcher) return cachedDispatcher;
+  cachedDispatcher = proxy.socksType ? socksDispatcher(proxy) : new (require2("undici")).ProxyAgent(proxy.url);
+  cachedKey = proxy.url;
+  return cachedDispatcher;
+}
+function proxyFetch(url3, opts = {}) {
+  const { dispatcher, ...rest } = opts;
+  const d = dispatcher ?? fetchDispatcher();
+  return fetch(url3, d ? { ...rest, dispatcher: d } : rest);
+}
+var require2, SOCKS_TYPES, DEFAULT_PORTS, cachedDispatcher, cachedKey;
+var init_proxy = __esm({
+  "src/proxy.mjs"() {
+    init_errors();
+    require2 = createRequire(import.meta.url);
+    SOCKS_TYPES = { "socks4:": 4, "socks4a:": 4, "socks5:": 5, "socks5h:": 5 };
+    DEFAULT_PORTS = { "http:": 80, "https:": 443, "socks4:": 1080, "socks4a:": 1080, "socks5:": 1080, "socks5h:": 1080 };
+    cachedDispatcher = null;
+    cachedKey = null;
+  }
+});
+
+// src/config.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+function expandHome(p) {
+  if (!p) return p;
+  if (p === "~") return os.homedir();
+  if (p.startsWith("~/") || p.startsWith("~\\")) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+function configPath() {
+  if (process.env.HARVEST_CONFIG) return expandHome(process.env.HARVEST_CONFIG);
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return path.join(base, "harvest", "cookies.json");
+}
+function loadCookies({ kkkConfig } = {}) {
+  const cookies = {};
+  const kkk = kkkConfig || process.env.HARVEST_KKK_CONFIG;
+  if (kkk) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(expandHome(kkk), "utf8"));
+      const src = raw?.amagi?.cookies ?? {};
+      for (const p of PLATFORMS) if (typeof src[p] === "string" && src[p]) cookies[p] = src[p];
+    } catch (err) {
+      throw new Error(`\u8BFB\u53D6 kkk \u914D\u7F6E\u5931\u8D25: ${err.message}`);
+    }
+  }
+  const file2 = configPath();
+  if (fs.existsSync(file2)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+      for (const p of PLATFORMS) if (typeof raw[p] === "string" && raw[p]) cookies[p] = raw[p];
+    } catch (err) {
+      throw new Error(`\u89E3\u6790 ${file2} \u5931\u8D25: ${err.message}`);
+    }
+  }
+  for (const p of PLATFORMS) {
+    const env = process.env[`HARVEST_${p.toUpperCase()}_COOKIE`];
+    if (env) cookies[p] = env;
+  }
+  return cookies;
+}
+function requestTimeoutMs() {
+  const raw = process.env.HARVEST_TIMEOUT;
+  if (raw == null || raw === "") return 3e4;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new HarvestError(EXIT.ERROR, `HARVEST_TIMEOUT \u5FC5\u987B\u662F\u6B63\u6570\u6BEB\u79D2\uFF0C\u6536\u5230: ${raw}`);
+  }
+  return n;
+}
+function requestConfig() {
+  return {
+    timeout: requestTimeoutMs(),
+    headers: { "User-Agent": process.env.HARVEST_UA || DEFAULT_UA },
+    ...axiosProxyConfig(proxyFromEnv())
+  };
+}
+function configDir() {
+  return path.dirname(configPath());
+}
+function ensureConfigDir() {
+  const dir = configDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 448 });
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(dir, 448);
+    } catch {
+    }
+  }
+  return dir;
+}
+function nextActionFor(platform) {
+  return `\u626B\u7801\u767B\u5F55: harvest login ${platform}\uFF0C\u6216\u7C98\u8D34\u5BFC\u5165: harvest cookie set ${platform}\uFF08\u8BE6\u89C1 references/cookies.md\uFF09`;
+}
+function parseCookiePairs(cookie) {
+  const pairs = /* @__PURE__ */ new Map();
+  for (const part of String(cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    const key = part.slice(0, i).trim();
+    if (key) pairs.set(key, part.slice(i + 1).trim());
+  }
+  return pairs;
+}
+function normalizeCookieInput(raw) {
+  let s = String(raw ?? "").trim();
+  s = s.replace(/^cookie\s*:\s*/i, "");
+  if (s.length >= 2 && (s.startsWith('"') && s.endsWith('"') || s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/\s*\r?\n\s*/g, " ").replace(/\s*;\s*/g, "; ").replace(/\s{2,}/g, " ").trim().replace(/[;\s]+$/, "");
+}
+function validateCookieFields(platform, cookie) {
+  const rules = KEY_FIELD_RULES[platform];
+  if (!rules) return { hasRequired: true, missingRequired: [], missingRecommended: [], fieldCount: 0 };
+  const pairs = parseCookiePairs(cookie);
+  const has = (k) => k.endsWith("*") ? [...pairs.keys()].some((x) => x.startsWith(k.slice(0, -1))) : pairs.has(k);
+  const missingRequired = rules.required.filter((k) => !has(k));
+  for (const group of rules.anyOf) if (!group.some(has)) missingRequired.push(group.join("/"));
+  const missingRecommended = rules.recommended.filter((k) => !has(k));
+  return { hasRequired: missingRequired.length === 0, missingRequired, missingRecommended, fieldCount: pairs.size };
+}
+function readCookiesFileRaw() {
+  const file2 = configPath();
+  if (!fs.existsSync(file2)) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (err) {
+    throw new Error(`\u89E3\u6790 ${file2} \u5931\u8D25\uFF0C\u62D2\u7EDD\u8986\u76D6: ${err.message}\uFF08\u5148\u4FEE\u590D\u6216\u5220\u9664\u8BE5\u6587\u4EF6\uFF09`);
+  }
+}
+function writeCookies(partial2) {
+  ensureConfigDir();
+  const merged = { ...readCookiesFileRaw() };
+  for (const p of PLATFORMS) if (typeof partial2?.[p] === "string" && partial2[p]) merged[p] = partial2[p];
+  const file2 = configPath();
+  const tmp = `${file2}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}
+`, { mode: 384 });
+  fs.renameSync(tmp, file2);
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(file2, 384);
+    } catch {
+    }
+  }
+  return file2;
+}
+function loginPendingPath(platform) {
+  return path.join(configDir(), `.login-${platform}.json`);
+}
+function saveLoginPending(platform, data2) {
+  ensureConfigDir();
+  const file2 = loginPendingPath(platform);
+  fs.writeFileSync(file2, `${JSON.stringify(data2, null, 2)}
+`, { mode: 384 });
+  return file2;
+}
+function loadLoginPending(platform) {
+  const file2 = loginPendingPath(platform);
+  if (!fs.existsSync(file2)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+    return raw?.blob ? raw : null;
+  } catch {
+    return null;
+  }
+}
+function clearLoginPending(platform) {
+  const meta3 = loadLoginPending(platform);
+  fs.rmSync(loginPendingPath(platform), { force: true });
+  if (meta3?.pngPath) fs.rmSync(meta3.pngPath, { force: true });
+}
+function detectKkkConfig() {
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, "karin", "@karinjs", "karin-plugin-kkk", "config", "config.json"),
+    path.join(home, "karin", "karin-plugin-kkk", "config", "config.json"),
+    path.join(home, ".config", "karin", "karin-plugin-kkk", "config.json")
+  ];
+  for (const file2 of candidates) {
+    try {
+      if (!fs.existsSync(file2)) continue;
+      const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
+      const src = raw?.amagi?.cookies ?? {};
+      const platforms = PLATFORMS.filter((p) => typeof src[p] === "string" && src[p]);
+      if (platforms.length) return { path: file2, platforms };
+    } catch {
+    }
+  }
+  return null;
+}
+function configFileInfo() {
+  const file2 = configPath();
+  if (!fs.existsSync(file2)) return { path: file2, exists: false, mode: null };
+  const mode = (fs.statSync(file2).mode & 511).toString(8).padStart(3, "0");
+  return { path: file2, exists: true, mode };
+}
+var PLATFORMS, DEFAULT_UA, KEY_FIELD_RULES;
+var init_config = __esm({
+  "src/config.mjs"() {
+    init_proxy();
+    init_errors();
+    PLATFORMS = ["douyin", "bilibili", "xiaohongshu"];
+    DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+    KEY_FIELD_RULES = {
+      douyin: { required: ["ttwid"], anyOf: [["sessionid", "sessionid_ss"]], recommended: ["msToken", "s_v_web_id", "__ac_nonce"] },
+      bilibili: { required: ["SESSDATA"], anyOf: [], recommended: ["bili_jct", "buvid3"] },
+      xiaohongshu: { required: ["web_session", "a1"], anyOf: [], recommended: ["webId", "id_token", "xsecappid"] }
+    };
+  }
+});
+
+// src/errors.mjs
+function failFrom(result, platform) {
+  const err = result?.error ?? {};
+  const kind = err.kind ?? "unknown";
+  const message = err.message || result?.message || `${platform} \u89E3\u6790\u5931\u8D25`;
+  const detail = err.code ? `${message} (${err.code})` : message;
+  switch (kind) {
+    case "auth":
+      return new HarvestError(EXIT.AUTH, `${platform} cookie \u5931\u6548\u6216\u672A\u767B\u5F55: ${detail}\uFF08\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
+    case "risk":
+    case "captcha":
+    case "forbidden":
+      return new HarvestError(EXIT.RISK, `${platform} \u89E6\u53D1\u98CE\u63A7\uFF0C\u9700\u8981\u4EBA\u5DE5\u9A8C\u8BC1\u540E\u66F4\u65B0 cookie: ${detail}\uFF08\u5148\u5728\u6D4F\u89C8\u5668\u91CC\u8FC7\u9A8C\u8BC1\u6216\u91CD\u65B0\u626B\u7801\u767B\u5F55\uFF0C\u4E0D\u8981\u53CD\u590D\u8BF7\u6C42\uFF1B\u7136\u540E\u91CD\u8BD5\u3002\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
+    case "not_found":
+    case "unavailable":
+      return new HarvestError(EXIT.UNSUPPORTED, `${platform} \u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1: ${detail}`);
+    case "network":
+      return new HarvestError(EXIT.DOWNLOAD, `${platform} \u7F51\u7EDC\u9519\u8BEF: ${detail}`);
+    default:
+      return new HarvestError(EXIT.ERROR, `${platform} \u89E3\u6790\u5931\u8D25: ${detail}`);
+  }
+}
+var EXIT, HarvestError;
+var init_errors = __esm({
+  "src/errors.mjs"() {
+    init_config();
+    EXIT = {
+      OK: 0,
+      ERROR: 1,
+      AUTH: 2,
+      RISK: 3,
+      UNSUPPORTED: 4,
+      DOWNLOAD: 5
+    };
+    HarvestError = class extends Error {
+      constructor(exitCode, message) {
+        super(message);
+        this.name = "HarvestError";
+        this.exitCode = exitCode;
+      }
+    };
+  }
+});
+
+// src/out.mjs
+function printJson(obj) {
+  process.stdout.write(`${JSON.stringify(obj, null, 2)}
+`);
+}
+function log(msg) {
+  process.stderr.write(`${msg}
+`);
+}
+function humanProbe(data2) {
+  const lines = [];
+  lines.push(`[${data2.platform}] ${data2.type} ${data2.id}`);
+  lines.push(`\u6807\u9898: ${data2.title || "(\u65E0)"}`);
+  lines.push(`\u4F5C\u8005: ${data2.author?.name || "(\u672A\u77E5)"}`);
+  if (data2.stats) {
+    lines.push(`\u6570\u636E: \u8D5E ${data2.stats.like} \u8BC4 ${data2.stats.comment} \u8F6C ${data2.stats.share} \u85CF ${data2.stats.collect}`);
+  }
+  if (data2.videos?.length > 1) {
+    const kinds = data2.videos.map((v, index) => `${index}:${v.gif ? "gif" : "video"}`).join(" ");
+    lines.push(`\u89C6\u9891(${data2.videos.length}): ${kinds}`);
+  } else if (data2.video) {
+    lines.push(`\u89C6\u9891: ${data2.video.width ?? "?"}x${data2.video.height ?? "?"} ${data2.video.duration ? `${data2.video.duration}s` : ""} ${data2.video.quality?.label ?? ""}`.trim());
+  }
+  if (data2.images?.length) {
+    const kinds = data2.images.map((i) => `${i.index}:${i.kind}`).join(" ");
+    lines.push(`\u56FE\u7247(${data2.images.length}): ${kinds}`);
+  }
+  if (data2.pages?.length > 1) {
+    lines.push(`\u5206P: ${data2.pages.length} \u4E2A\uFF08\u5F53\u524D\u7B2C ${data2.page} P\uFF09`);
+  }
+  if (data2.comments) {
+    lines.push(`\u8BC4\u8BBA: ${data2.comments.length} \u6761`);
+    for (const c of data2.comments.slice(0, 10)) {
+      const imgs = c.images?.length ? ` [\u56FEx${c.images.length}]` : "";
+      lines.push(`  #${c.index} \u8D5E${c.likes} ${c.author}: ${String(c.text).replace(/\s+/g, " ").slice(0, 50)}${imgs}`);
+    }
+  }
+  return lines.join("\n");
+}
+function humanFetch(result) {
+  const lines = [`[${result.probe.platform}] ${result.probe.title || result.probe.id}`];
+  lines.push(`\u76EE\u5F55: ${result.dir}`);
+  for (const f of result.files) {
+    const label = f.kind === "comment" ? `comment#${f.comment}.${f.index}` : `${f.kind}#${f.index}`;
+    lines.push(`  ${label}  ${f.bytes ?? "?"}B  ${f.path ?? "(dry-run)"}`);
+  }
+  for (const f of result.failures ?? []) {
+    lines.push(`  \u5931\u8D25 ${f.kind}#${f.index ?? ""}: ${f.error}`);
+  }
+  if (result.infoPath) lines.push(`\u6E05\u5355: ${result.infoPath}`);
+  return lines.join("\n");
+}
+var init_out = __esm({
+  "src/out.mjs"() {
+  }
+});
+
 // node_modules/@ikenxuan/amagi/dist/rolldown-runtime-D7D4PA-g.mjs
 var __defProp2, __exportAll;
 var init_rolldown_runtime_D7D4PA_g = __esm({
@@ -1801,8 +2203,8 @@ var init_he_CC_LO7_Y = __esm({
         return name !== "timestamp" && name !== "x-secsdk-web-signature";
       }).join("&")];
     };
-    isSecsdkProtected = (path6, method = "GET") => {
-      return (String(method).toUpperCase() === "POST" ? PROTECTED_PATHS_POST : PROTECTED_PATHS_GET).includes(path6);
+    isSecsdkProtected = (path7, method = "GET") => {
+      return (String(method).toUpperCase() === "POST" ? PROTECTED_PATHS_POST : PROTECTED_PATHS_GET).includes(path7);
     };
     signSecsdkWebQuery = (url3, options = {}) => {
       const ts = Math.trunc(options.ts ?? Date.now() / 1e3);
@@ -2920,10 +3322,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path6) {
-  if (!path6)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path6.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -3182,11 +3584,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path6, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path6);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -3707,16 +4109,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -3755,17 +4157,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -3804,8 +4206,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path6) {
+  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path7) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -3831,7 +4233,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 var _messageDesc, _issuesDesc, _installedToString, initializer, $ZodError, $ZodRealError;
-var init_errors = __esm({
+var init_errors2 = __esm({
   "node_modules/zod/v4/core/errors.js"() {
     init_core();
     init_util();
@@ -3915,7 +4317,7 @@ var _parse, parse, _parseAsync, parseAsync, _safeParse, safeParse, _safeParseAsy
 var init_parse = __esm({
   "node_modules/zod/v4/core/parse.js"() {
     init_core();
-    init_errors();
+    init_errors2();
     init_util();
     _parse = (_Err) => {
       const fn = (schema, value, _ctx, _params) => {
@@ -19921,7 +20323,7 @@ var init_core2 = __esm({
   "node_modules/zod/v4/core/index.js"() {
     init_core();
     init_parse();
-    init_errors();
+    init_errors2();
     init_schemas();
     init_memoizer();
     init_checks();
@@ -19997,7 +20399,7 @@ function _lazyMethod(proto, key, make) {
   });
 }
 var _installedErrorProtos, initializer2, ZodError, ZodRealError;
-var init_errors2 = __esm({
+var init_errors3 = __esm({
   "node_modules/zod/v4/classic/errors.js"() {
     init_core2();
     init_core2();
@@ -20040,7 +20442,7 @@ var parse2, parseAsync2, safeParse2, safeParseAsync2, encode2, decode3, encodeAs
 var init_parse2 = __esm({
   "node_modules/zod/v4/classic/parse.js"() {
     init_core2();
-    init_errors2();
+    init_errors3();
     init_core2();
     parse2 = /* @__PURE__ */ _parse(ZodRealError);
     parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
@@ -21801,13 +22203,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path6 = ref.slice(1).split("/").filter(Boolean);
-  if (path6.length === 0) {
+  const path7 = ref.slice(1).split("/").filter(Boolean);
+  if (path7.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path6[0] === defsKey) {
-    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
+  if (path7[0] === defsKey) {
+    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -23035,7 +23437,7 @@ var init_external = __esm({
     init_core2();
     init_schemas2();
     init_checks2();
-    init_errors2();
+    init_errors3();
     init_parse2();
     init_compat();
     init_core2();
@@ -23117,14 +23519,14 @@ function extractUri(url3) {
   url3 = url3.trim();
   try {
     if (url3.startsWith("http://") || url3.startsWith("https://")) {
-      const path7 = new URL(url3).pathname;
-      if (!path7 || path7 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
-      return path7;
+      const path8 = new URL(url3).pathname;
+      if (!path8 || path8 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
+      return path8;
     }
     const queryIndex = url3.indexOf("?");
-    const path6 = queryIndex >= 0 ? url3.substring(0, queryIndex) : url3;
-    if (!path6 || path6 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
-    return path6;
+    const path7 = queryIndex >= 0 ? url3.substring(0, queryIndex) : url3;
+    if (!path7 || path7 === "/") throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
+    return path7;
   } catch (e) {
     if (e instanceof Error && e.message.includes("Cannot extract")) throw e;
     throw new Error(`Cannot extract valid URI path from URL: ${url3}`);
@@ -26390,9 +26792,9 @@ var init_sign_steps_C8yXaBTW = __esm({
       const acceptSsk = (response, exchange) => {
         try {
           let key;
-          for (const path6 of SSK_RESPONSE_CONTAINERS) {
+          for (const path7 of SSK_RESPONSE_CONTAINERS) {
             let node2 = response;
-            for (const name of path6) node2 = node2 !== null && typeof node2 === "object" ? node2[name] : void 0;
+            for (const name of path7) node2 = node2 !== null && typeof node2 === "object" ? node2[name] : void 0;
             if (node2 === null || typeof node2 !== "object" || !Object.hasOwn(node2, "ssk")) continue;
             const encrypted = node2.ssk;
             if (typeof encrypted !== "string" || !encrypted || encrypted.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encrypted)) throw new Error();
@@ -26533,10 +26935,10 @@ var init_sign_steps_C8yXaBTW = __esm({
     cryptoConfig = createXiaohongshuCryptoConfig();
     client = new Xhshow(cryptoConfig);
     toSignTimestamp = (timestampMs) => timestampMs === void 0 ? void 0 : timestampMs / 1e3;
-    generateXSGet = (path6, a1Cookie, clientType = "xhs-pc-web", params = {}, session) => client.signXsGet(path6, a1Cookie, clientType, params, void 0, session);
-    generateXSPost = (path6, a1Cookie, clientType = "xhs-pc-web", body = {}, session) => client.signXsPost(path6, a1Cookie, clientType, body, void 0, session);
-    generateXSGetXyw = (path6, a1Cookie, clientType = "xhs-pc-web", params = {}, timestampMs) => client.signXyw("GET", path6, a1Cookie, clientType, params, toSignTimestamp(timestampMs));
-    generateXSPostXyw = (path6, a1Cookie, clientType = "xhs-pc-web", body = {}, timestampMs) => client.signXyw("POST", path6, a1Cookie, clientType, body, toSignTimestamp(timestampMs));
+    generateXSGet = (path7, a1Cookie, clientType = "xhs-pc-web", params = {}, session) => client.signXsGet(path7, a1Cookie, clientType, params, void 0, session);
+    generateXSPost = (path7, a1Cookie, clientType = "xhs-pc-web", body = {}, session) => client.signXsPost(path7, a1Cookie, clientType, body, void 0, session);
+    generateXSGetXyw = (path7, a1Cookie, clientType = "xhs-pc-web", params = {}, timestampMs) => client.signXyw("GET", path7, a1Cookie, clientType, params, toSignTimestamp(timestampMs));
+    generateXSPostXyw = (path7, a1Cookie, clientType = "xhs-pc-web", body = {}, timestampMs) => client.signXyw("POST", path7, a1Cookie, clientType, body, toSignTimestamp(timestampMs));
     generateXRapParam = (api, body = {}) => xRapParam(api, body, { sdkVersion: cryptoConfig.XRAP_SDK_VERSION });
     generateXSCommon = (cookies, b1) => {
       if (b1 !== void 0) {
@@ -36734,11 +37136,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path6) {
-      if (!path6 || typeof path6 !== "string") {
+    function lookup(path7) {
+      if (!path7 || typeof path7 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path6).toLowerCase().substr(1);
+      var extension2 = extname("x." + path7).toLowerCase().substr(1);
       if (!extension2) {
         return false;
       }
@@ -37843,11 +38245,11 @@ var require_form_data = __commonJS({
     "use strict";
     var CombinedStream = require_combined_stream();
     var util4 = __require("util");
-    var path6 = __require("path");
+    var path7 = __require("path");
     var http3 = __require("http");
     var https2 = __require("https");
     var parseUrl2 = __require("url").parse;
-    var fs7 = __require("fs");
+    var fs8 = __require("fs");
     var Stream = __require("stream").Stream;
     var crypto4 = __require("crypto");
     var mime = require_mime_types();
@@ -37920,7 +38322,7 @@ var require_form_data = __commonJS({
         if (value.end != void 0 && value.end != Infinity && value.start != void 0) {
           callback(null, value.end + 1 - (value.start ? value.start : 0));
         } else {
-          fs7.stat(value.path, function(err, stat) {
+          fs8.stat(value.path, function(err, stat) {
             if (err) {
               callback(err);
               return;
@@ -37977,11 +38379,11 @@ var require_form_data = __commonJS({
     FormData3.prototype._getContentDisposition = function(value, options) {
       var filename;
       if (typeof options.filepath === "string") {
-        filename = path6.normalize(options.filepath).replace(/\\/g, "/");
+        filename = path7.normalize(options.filepath).replace(/\\/g, "/");
       } else if (options.filename || value && (value.name || value.path)) {
-        filename = path6.basename(options.filename || value && (value.name || value.path));
+        filename = path7.basename(options.filename || value && (value.name || value.path));
       } else if (value && value.readable && hasOwn(value, "httpVersion")) {
-        filename = path6.basename(value.client._httpMessage.path || "");
+        filename = path7.basename(value.client._httpMessage.path || "");
       }
       if (filename) {
         return 'filename="' + escapeHeaderParam(filename) + '"';
@@ -38194,9 +38596,9 @@ function isVisitable(thing) {
 function removeBrackets(key) {
   return utils_default.endsWith(key, "[]") ? key.slice(0, -2) : key;
 }
-function renderKey(path6, key, dots) {
-  if (!path6) return key;
-  return path6.concat(key).map(function each(token, i) {
+function renderKey(path7, key, dots) {
+  if (!path7) return key;
+  return path7.concat(key).map(function each(token, i) {
     token = removeBrackets(token);
     return !dots && i ? "[" + token + "]" : token;
   }).join(dots ? "." : "");
@@ -38274,13 +38676,13 @@ function toFormData(obj, formData, options) {
       return currentValue;
     });
   }
-  function defaultVisitor(value, key, path6) {
+  function defaultVisitor(value, key, path7) {
     let arr = value;
     if (utils_default.isReactNative(formData) && utils_default.isReactNativeBlob(value)) {
-      formData.append(renderKey(path6, key, dots), convertValue(value));
+      formData.append(renderKey(path7, key, dots), convertValue(value));
       return false;
     }
-    if (value && !path6 && typeof value === "object") {
+    if (value && !path7 && typeof value === "object") {
       if (utils_default.endsWith(key, "{}")) {
         key = metaTokens ? key : key.slice(0, -2);
         value = stringifyWithDepthLimit(value, 1);
@@ -38299,7 +38701,7 @@ function toFormData(obj, formData, options) {
     if (isVisitable(value)) {
       return true;
     }
-    formData.append(renderKey(path6, key, dots), convertValue(value));
+    formData.append(renderKey(path7, key, dots), convertValue(value));
     return false;
   }
   const exposedHelpers = Object.assign(predicates, {
@@ -38307,17 +38709,17 @@ function toFormData(obj, formData, options) {
     convertValue,
     isVisitable
   });
-  function build(value, path6, depth = 0) {
+  function build(value, path7, depth = 0) {
     if (utils_default.isUndefined(value)) return;
     throwIfMaxDepthExceeded(depth);
     if (stack.indexOf(value) !== -1) {
-      throw new Error("Circular reference detected in " + path6.join("."));
+      throw new Error("Circular reference detected in " + path7.join("."));
     }
     stack.push(value);
     utils_default.forEach(value, function each(el, key) {
-      const result = !(utils_default.isUndefined(el) || el === null) && visitor.call(formData, el, utils_default.isString(key) ? key.trim() : key, path6, exposedHelpers);
+      const result = !(utils_default.isUndefined(el) || el === null) && visitor.call(formData, el, utils_default.isString(key) ? key.trim() : key, path7, exposedHelpers);
       if (result === true) {
-        build(el, path6 ? path6.concat(key) : [key], depth + 1);
+        build(el, path7 ? path7.concat(key) : [key], depth + 1);
       }
     });
     stack.pop();
@@ -38676,7 +39078,7 @@ var init_platform = __esm({
 // node_modules/axios/lib/helpers/toURLEncodedForm.js
 function toURLEncodedForm(data2, options) {
   return toFormData_default(data2, new platform_default.classes.URLSearchParams(), {
-    visitor: function(value, key, path6, helpers) {
+    visitor: function(value, key, path7, helpers) {
       if (platform_default.isNode && utils_default.isBuffer(value)) {
         this.append(key, value.toString("base64"));
         return false;
@@ -38705,14 +39107,14 @@ function throwIfDepthExceeded(index) {
   }
 }
 function parsePropPath(name) {
-  const path6 = [];
+  const path7 = [];
   const pattern = /[^.[\]]+|\[([^.[\]]*)]/g;
   let match;
   while ((match = pattern.exec(name)) !== null) {
-    throwIfDepthExceeded(path6.length);
-    path6.push(match[0] === "[]" ? "" : match[1] || match[0]);
+    throwIfDepthExceeded(path7.length);
+    path7.push(match[0] === "[]" ? "" : match[1] || match[0]);
   }
-  return path6;
+  return path7;
 }
 function arrayToObject(arr) {
   const obj = {};
@@ -38745,12 +39147,12 @@ function normalizeArrays(obj) {
   return obj;
 }
 function formDataToJSON(formData) {
-  function buildPath(path6, value, target, index) {
+  function buildPath(path7, value, target, index) {
     throwIfDepthExceeded(index);
-    let name = path6[index++];
+    let name = path7[index++];
     if (name === "__proto__") return true;
     const isNumericKey = Number.isFinite(+name);
-    const isLast = index >= path6.length;
+    const isLast = index >= path7.length;
     name = !name && utils_default.isArray(target) ? target.length : name;
     if (isLast) {
       if (utils_default.hasOwnProp(target, name)) {
@@ -38764,7 +39166,7 @@ function formDataToJSON(formData) {
     if (!utils_default.hasOwnProp(target, name) || !utils_default.isObject(target[name])) {
       target[name] = [];
     }
-    const result = buildPath(path6, value, target[name], index);
+    const result = buildPath(path7, value, target[name], index);
     if (result && utils_default.isArray(target[name])) {
       target[name] = arrayToObject(target[name]);
     }
@@ -39185,7 +39587,7 @@ function getProxyForUrl(url3) {
   }
   proto = proto.split(":", 1)[0];
   hostname3 = hostname3.replace(/:\d*$/, "");
-  port = parseInt(port, 10) || DEFAULT_PORTS[proto] || 0;
+  port = parseInt(port, 10) || DEFAULT_PORTS2[proto] || 0;
   if (!shouldProxy(hostname3, port)) {
     return "";
   }
@@ -39195,12 +39597,12 @@ function getProxyForUrl(url3) {
   }
   return proxy;
 }
-var hasOwnProperty2, DEFAULT_PORTS;
+var hasOwnProperty2, DEFAULT_PORTS2;
 var init_proxyFromEnv = __esm({
   "node_modules/axios/lib/helpers/proxyFromEnv.js"() {
     "use strict";
     hasOwnProperty2 = Object.prototype.hasOwnProperty;
-    DEFAULT_PORTS = {
+    DEFAULT_PORTS2 = {
       ftp: 21,
       gopher: 70,
       http: 80,
@@ -40844,10 +41246,10 @@ var require_follow_redirects = __commonJS({
 });
 
 // node_modules/axios/lib/env/data.js
-var VERSION;
+var VERSION2;
 var init_data = __esm({
   "node_modules/axios/lib/env/data.js"() {
-    VERSION = "1.22.0";
+    VERSION2 = "1.22.0";
   }
 });
 
@@ -41336,7 +41738,7 @@ function shouldBypassProxy(location) {
   if (noProxy === "*") {
     return true;
   }
-  const port = Number.parseInt(parsed.port, 10) || DEFAULT_PORTS2[parsed.protocol.split(":", 1)[0]] || 0;
+  const port = Number.parseInt(parsed.port, 10) || DEFAULT_PORTS3[parsed.protocol.split(":", 1)[0]] || 0;
   const hostname3 = normalizeNoProxyHost(parsed.hostname.toLowerCase());
   const hostnameBytes = ipToBytes(hostname3);
   return noProxy.split(/[\s,]+/).some((entry) => {
@@ -41367,7 +41769,7 @@ function shouldBypassProxy(location) {
     return hostname3 === entryHost || isLoopback(hostname3) && isLoopback(entryHost);
   });
 }
-var LOOPBACK_HOSTNAMES, trimTrailingDots, isIPv4Loopback, parseIPv4Octet, normalizeIPAddress, isIPv6ZeroGroup, isIPv6Unspecified, isIPv6Loopback, isLoopback, DEFAULT_PORTS2, parseNoProxyEntry, IPV4_MAPPED_DOTTED_RE, IPV4_MAPPED_HEX_RE, unmapIPv4MappedIPv6, IPV4_OCTET_RE, ipv4ToBytes, IPV6_GROUP_RE, ipv6ToBytes, ipToBytes, normalizeNoProxyHost, normalizeCidrBase, CIDR_ENTRY_RE, parseCidrEntry, isInSubnet;
+var LOOPBACK_HOSTNAMES, trimTrailingDots, isIPv4Loopback, parseIPv4Octet, normalizeIPAddress, isIPv6ZeroGroup, isIPv6Unspecified, isIPv6Loopback, isLoopback, DEFAULT_PORTS3, parseNoProxyEntry, IPV4_MAPPED_DOTTED_RE, IPV4_MAPPED_HEX_RE, unmapIPv4MappedIPv6, IPV4_OCTET_RE, ipv4ToBytes, IPV6_GROUP_RE, ipv6ToBytes, ipToBytes, normalizeNoProxyHost, normalizeCidrBase, CIDR_ENTRY_RE, parseCidrEntry, isInSubnet;
 var init_shouldBypassProxy = __esm({
   "node_modules/axios/lib/helpers/shouldBypassProxy.js"() {
     init_proxyFromEnv();
@@ -41480,7 +41882,7 @@ var init_shouldBypassProxy = __esm({
       if (isIPv6Unspecified(host)) return true;
       return isIPv6Loopback(host);
     };
-    DEFAULT_PORTS2 = {
+    DEFAULT_PORTS3 = {
       http: 80,
       https: 443,
       ws: 80,
@@ -42580,7 +42982,7 @@ var init_http = __esm({
           );
         }
         const headers = AxiosHeaders_default.from(config2.headers).normalize();
-        headers.set("User-Agent", "axios/" + VERSION, false);
+        headers.set("User-Agent", "axios/" + VERSION2, false);
         const { onUploadProgress, onDownloadProgress } = config2;
         const maxRate = config2.maxRate;
         let maxUploadRate = void 0;
@@ -42593,7 +42995,7 @@ var init_http = __esm({
               headers.set(formHeaders);
             },
             {
-              tag: `axios-${VERSION}-boundary`,
+              tag: `axios-${VERSION2}-boundary`,
               boundary: userBoundary && userBoundary[1] || void 0
             }
           );
@@ -42656,9 +43058,9 @@ var init_http = __esm({
           auth = urlUsername + ":" + urlPassword;
         }
         auth && headers.delete("authorization");
-        let path6;
+        let path7;
         try {
-          path6 = buildURL(
+          path7 = buildURL(
             parsed.pathname + parsed.search,
             own3("params"),
             own3("paramsSerializer")
@@ -42680,7 +43082,7 @@ var init_http = __esm({
           http2Options = Object.assign(/* @__PURE__ */ Object.create(null), http2Options, { lookup });
         }
         const options = Object.assign(/* @__PURE__ */ Object.create(null), {
-          path: path6,
+          path: path7,
           method,
           headers: toByteStringHeaderObject(headers),
           agents: { http: httpAgent, https: httpsAgent },
@@ -43145,14 +43547,14 @@ var init_cookies = __esm({
     cookies_default = platform_default.hasStandardBrowserEnv ? (
       // Standard browser envs support document.cookie
       {
-        write(name, value, expires, path6, domain2, secure, sameSite) {
+        write(name, value, expires, path7, domain2, secure, sameSite) {
           if (typeof document === "undefined") return;
           const cookie = [`${name}=${encodeURIComponent(value)}`];
           if (utils_default.isNumber(expires)) {
             cookie.push(`expires=${new Date(expires).toUTCString()}`);
           }
-          if (utils_default.isString(path6)) {
-            cookie.push(`path=${path6}`);
+          if (utils_default.isString(path7)) {
+            cookie.push(`path=${path7}`);
           }
           if (utils_default.isString(domain2)) {
             cookie.push(`domain=${domain2}`);
@@ -44408,7 +44810,7 @@ var init_fetch = __esm({
               headers.delete("content-type");
             }
           }
-          headers.set("User-Agent", "axios/" + VERSION, false);
+          headers.set("User-Agent", "axios/" + VERSION2, false);
           const safeFetchOptions = fetchOptions == null ? fetchOptions : Object.assign(/* @__PURE__ */ Object.create(null), fetchOptions);
           if (safeFetchOptions) {
             delete safeFetchOptions.body;
@@ -44841,7 +45243,7 @@ var init_validator = __esm({
     deprecatedWarnings = {};
     validators.transitional = function transitional(validator, version3, message) {
       function formatMessage(opt, desc) {
-        return "[Axios v" + VERSION + "] Transitional option '" + opt + "'" + desc + (message ? ". " + message : "");
+        return "[Axios v" + VERSION2 + "] Transitional option '" + opt + "'" + desc + (message ? ". " + message : "");
       }
       return (value, opt, opts) => {
         if (validator === false) {
@@ -45408,7 +45810,7 @@ var init_axios = __esm({
     axios.CanceledError = CanceledError_default;
     axios.CancelToken = CancelToken_default;
     axios.isCancel = isCancel;
-    axios.VERSION = VERSION;
+    axios.VERSION = VERSION2;
     axios.toFormData = toFormData_default;
     axios.AxiosError = AxiosError_default;
     axios.Cancel = axios.CanceledError;
@@ -45428,7 +45830,7 @@ var init_axios = __esm({
 });
 
 // node_modules/axios/index.js
-var Axios2, AxiosError2, CanceledError2, isCancel2, CancelToken2, VERSION2, all2, Cancel, isAxiosError2, spread2, toFormData2, AxiosHeaders2, HttpStatusCode2, formToJSON, getAdapter2, mergeConfig2, create;
+var Axios2, AxiosError2, CanceledError2, isCancel2, CancelToken2, VERSION3, all2, Cancel, isAxiosError2, spread2, toFormData2, AxiosHeaders2, HttpStatusCode2, formToJSON, getAdapter2, mergeConfig2, create;
 var init_axios2 = __esm({
   "node_modules/axios/index.js"() {
     init_axios();
@@ -45438,7 +45840,7 @@ var init_axios2 = __esm({
       CanceledError: CanceledError2,
       isCancel: isCancel2,
       CancelToken: CancelToken2,
-      VERSION: VERSION2,
+      VERSION: VERSION3,
       all: all2,
       Cancel,
       isAxiosError: isAxiosError2,
@@ -48533,17 +48935,17 @@ var require_codegen = __commonJS({
 var require_fs = __commonJS({
   "node_modules/protobufjs/src/util/fs.js"(exports, module) {
     "use strict";
-    var fs7 = null;
+    var fs8 = null;
     try {
-      fs7 = __require(
+      fs8 = __require(
         /* webpackIgnore: true */
         "fs"
       );
-      if (!fs7 || !fs7.readFile || !fs7.readFileSync)
-        fs7 = null;
+      if (!fs8 || !fs8.readFile || !fs8.readFileSync)
+        fs8 = null;
     } catch (e) {
     }
-    module.exports = fs7;
+    module.exports = fs8;
   }
 });
 
@@ -48553,7 +48955,7 @@ var require_fetch = __commonJS({
     "use strict";
     module.exports = fetch3;
     var asPromise = require_aspromise();
-    var fs7 = require_fs();
+    var fs8 = require_fs();
     function fetch3(filename, options, callback) {
       if (typeof options === "function") {
         callback = options;
@@ -48562,8 +48964,8 @@ var require_fetch = __commonJS({
         options = {};
       if (!callback)
         return asPromise(fetch3, this, filename, options);
-      if (!options.xhr && fs7 && fs7.readFile)
-        return fs7.readFile(filename, function fetchReadFileCallback(err, contents) {
+      if (!options.xhr && fs8 && fs8.readFile)
+        return fs8.readFile(filename, function fetchReadFileCallback(err, contents) {
           return err && typeof XMLHttpRequest !== "undefined" ? fetch3.xhr(filename, options, callback) : err ? callback(err) : callback(null, options.binary ? contents : contents.toString("utf8"));
         });
       return fetch3.xhr(filename, options, callback);
@@ -48601,13 +49003,13 @@ var require_fetch = __commonJS({
 var require_path = __commonJS({
   "node_modules/protobufjs/src/util/path.js"(exports) {
     "use strict";
-    var path6 = exports;
+    var path7 = exports;
     var urlRe = /^[a-zA-Z][a-zA-Z0-9+.-]+:\/\//;
-    function normalizeUrl(path7) {
-      if (typeof URL === "undefined" || !urlRe.test(path7))
+    function normalizeUrl(path8) {
+      if (typeof URL === "undefined" || !urlRe.test(path8))
         return null;
       try {
-        return new URL(path7).href;
+        return new URL(path8).href;
       } catch (e) {
         return null;
       }
@@ -48627,8 +49029,8 @@ var require_path = __commonJS({
        * @param {string} path Path to test
        * @returns {boolean} `true` if path is absolute
        */
-      path6.isAbsolute = function isAbsolute2(path7) {
-        return /^(?:\/|\w+:|\\\\\w+)/.test(path7);
+      path7.isAbsolute = function isAbsolute2(path8) {
+        return /^(?:\/|\w+:|\\\\\w+)/.test(path8);
       }
     );
     var normalize = (
@@ -48637,18 +49039,18 @@ var require_path = __commonJS({
        * @param {string} path Path to normalize
        * @returns {string} Normalized path
        */
-      path6.normalize = function normalize2(path7) {
-        var normalizedUrl = normalizeUrl(path7);
+      path7.normalize = function normalize2(path8) {
+        var normalizedUrl = normalizeUrl(path8);
         if (normalizedUrl)
           return normalizedUrl;
-        var firstTwoCharacters = path7.substring(0, 2);
+        var firstTwoCharacters = path8.substring(0, 2);
         var uncPrefix = "";
         if (firstTwoCharacters === "\\\\") {
           uncPrefix = firstTwoCharacters;
-          path7 = path7.substring(2);
+          path8 = path8.substring(2);
         }
-        path7 = path7.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
-        var parts = path7.split("/"), absolute = isAbsolute(path7), prefix = "";
+        path8 = path8.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+        var parts = path8.split("/"), absolute = isAbsolute(path8), prefix = "";
         if (absolute)
           prefix = parts.shift() + "/";
         for (var i = 0; i < parts.length; ) {
@@ -48667,7 +49069,7 @@ var require_path = __commonJS({
         return uncPrefix + prefix + parts.join("/");
       }
     );
-    path6.resolve = function resolve2(originPath, includePath, alreadyNormalized) {
+    path7.resolve = function resolve2(originPath, includePath, alreadyNormalized) {
       var resolvedUrl = resolveUrl(originPath, includePath);
       if (resolvedUrl)
         return resolvedUrl;
@@ -48840,18 +49242,18 @@ var require_namespace = __commonJS({
       object3.onRemove(this);
       return clearCache(this);
     };
-    Namespace.prototype.define = function define2(path6, json2) {
-      if (util4.isString(path6))
-        path6 = path6.split(".");
-      else if (!Array.isArray(path6))
+    Namespace.prototype.define = function define2(path7, json2) {
+      if (util4.isString(path7))
+        path7 = path7.split(".");
+      else if (!Array.isArray(path7))
         throw TypeError("illegal path");
-      if (path6 && path6.length && path6[0] === "")
+      if (path7 && path7.length && path7[0] === "")
         throw Error("path must be relative");
-      if (path6.length > util4.recursionLimit)
+      if (path7.length > util4.recursionLimit)
         throw Error("max depth exceeded");
       var ptr = this;
-      while (path6.length > 0) {
-        var part = path6.shift();
+      while (path7.length > 0) {
+        var part = path7.shift();
         if (ptr.nested && ptr.nested[part]) {
           ptr = ptr.nested[part];
           if (!(ptr instanceof Namespace))
@@ -48887,22 +49289,22 @@ var require_namespace = __commonJS({
       });
       return this;
     };
-    Namespace.prototype.lookup = function lookup(path6, filterTypes, parentAlreadyChecked) {
+    Namespace.prototype.lookup = function lookup(path7, filterTypes, parentAlreadyChecked) {
       if (typeof filterTypes === "boolean") {
         parentAlreadyChecked = filterTypes;
         filterTypes = void 0;
       } else if (filterTypes && !Array.isArray(filterTypes))
         filterTypes = [filterTypes];
-      if (util4.isString(path6) && path6.length) {
-        if (path6 === ".")
+      if (util4.isString(path7) && path7.length) {
+        if (path7 === ".")
           return this.root;
-        path6 = path6.split(".");
-      } else if (!path6.length)
+        path7 = path7.split(".");
+      } else if (!path7.length)
         return this;
-      var flatPath = path6.join(".");
-      if (path6[0] === "")
-        return this.root.lookup(path6.slice(1), filterTypes);
-      var found = this._lookupImpl(path6, flatPath);
+      var flatPath = path7.join(".");
+      if (path7[0] === "")
+        return this.root.lookup(path7.slice(1), filterTypes);
+      var found = this._lookupImpl(path7, flatPath);
       if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
         return found;
       }
@@ -48914,7 +49316,7 @@ var require_namespace = __commonJS({
         return null;
       var current = this;
       while (current.parent) {
-        found = current.parent._lookupImpl(path6, flatPath);
+        found = current.parent._lookupImpl(path7, flatPath);
         if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
           return found;
         }
@@ -48922,22 +49324,22 @@ var require_namespace = __commonJS({
       }
       return null;
     };
-    Namespace.prototype._lookupImpl = function lookup(path6, flatPath) {
+    Namespace.prototype._lookupImpl = function lookup(path7, flatPath) {
       if (Object.prototype.hasOwnProperty.call(this._lookupCache, flatPath)) {
         return this._lookupCache[flatPath];
       }
-      var found = this.get(path6[0]);
+      var found = this.get(path7[0]);
       var exact = null;
       if (found) {
-        if (path6.length === 1) {
+        if (path7.length === 1) {
           exact = found;
         } else if (found instanceof Namespace) {
-          path6 = path6.slice(1);
-          exact = found._lookupImpl(path6, path6.join("."));
+          path7 = path7.slice(1);
+          exact = found._lookupImpl(path7, path7.join("."));
         }
       } else {
         for (var i = 0; i < this.nestedArray.length; ++i)
-          if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path6, flatPath))) {
+          if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path7, flatPath))) {
             exact = found;
             break;
           }
@@ -48945,28 +49347,28 @@ var require_namespace = __commonJS({
       this._lookupCache[flatPath] = exact;
       return exact;
     };
-    Namespace.prototype.lookupType = function lookupType(path6) {
-      var found = this.lookup(path6, [Type]);
+    Namespace.prototype.lookupType = function lookupType(path7) {
+      var found = this.lookup(path7, [Type]);
       if (!found)
-        throw Error("no such type: " + path6);
+        throw Error("no such type: " + path7);
       return found;
     };
-    Namespace.prototype.lookupEnum = function lookupEnum(path6) {
-      var found = this.lookup(path6, [Enum]);
+    Namespace.prototype.lookupEnum = function lookupEnum(path7) {
+      var found = this.lookup(path7, [Enum]);
       if (!found)
-        throw Error("no such Enum '" + path6 + "' in " + this);
+        throw Error("no such Enum '" + path7 + "' in " + this);
       return found;
     };
-    Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path6) {
-      var found = this.lookup(path6, [Type, Enum]);
+    Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path7) {
+      var found = this.lookup(path7, [Type, Enum]);
       if (!found)
-        throw Error("no such Type or Enum '" + path6 + "' in " + this);
+        throw Error("no such Type or Enum '" + path7 + "' in " + this);
       return found;
     };
-    Namespace.prototype.lookupService = function lookupService(path6) {
-      var found = this.lookup(path6, [Service]);
+    Namespace.prototype.lookupService = function lookupService(path7) {
+      var found = this.lookup(path7, [Service]);
       if (!found)
-        throw Error("no such Service '" + path6 + "' in " + this);
+        throw Error("no such Service '" + path7 + "' in " + this);
       return found;
     };
     Namespace._configure = function(Type_, Service_, Enum_) {
@@ -50583,13 +50985,13 @@ var require_util = __commonJS({
       Object.defineProperty(object3, "$type", { value: enm, enumerable: false });
       return enm;
     };
-    util4.setProperty = function setProperty(dst, path6, value, ifNotSet) {
-      function setProp(dst2, path7, value2) {
-        var part = path7.shift();
+    util4.setProperty = function setProperty(dst, path7, value, ifNotSet) {
+      function setProp(dst2, path8, value2) {
+        var part = path8.shift();
         if (util4.isUnsafeProperty(part))
           return dst2;
-        if (path7.length > 0) {
-          dst2[part] = setProp(dst2[part] || {}, path7, value2);
+        if (path8.length > 0) {
+          dst2[part] = setProp(dst2[part] || {}, path8, value2);
         } else {
           var prevValue = dst2[part];
           if (prevValue && ifNotSet)
@@ -50602,12 +51004,12 @@ var require_util = __commonJS({
       }
       if (typeof dst !== "object")
         throw TypeError("dst must be an object");
-      if (!path6)
+      if (!path7)
         throw TypeError("path must be specified");
-      path6 = path6.split(".");
-      if (path6.length > util4.recursionLimit)
+      path7 = path7.split(".");
+      if (path7.length > util4.recursionLimit)
         throw Error("max depth exceeded");
-      return setProp(dst, path6, value);
+      return setProp(dst, path7, value);
     };
     Object.defineProperty(util4, "decorateRoot", {
       get: function() {
@@ -51187,12 +51589,12 @@ var require_object = __commonJS({
        */
       fullName: {
         get: function() {
-          var path6 = [this.name], ptr = this.parent;
+          var path7 = [this.name], ptr = this.parent;
           while (ptr) {
-            path6.unshift(ptr.name);
+            path7.unshift(ptr.name);
             ptr = ptr.parent;
           }
-          return path6.join(".");
+          return path7.join(".");
         }
       }
     });
@@ -67600,11 +68002,11 @@ var require_mime_types2 = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path6) {
-      if (!path6 || typeof path6 !== "string") {
+    function lookup(path7) {
+      if (!path7 || typeof path7 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path6).toLowerCase().slice(1);
+      var extension2 = extname("x." + path7).toLowerCase().slice(1);
       if (!extension2) {
         return false;
       }
@@ -71150,13 +71552,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports, module) {
     "use strict";
     var debug = require_src()("express:view");
-    var path6 = __require("node:path");
-    var fs7 = __require("node:fs");
-    var dirname2 = path6.dirname;
-    var basename = path6.basename;
-    var extname = path6.extname;
-    var join2 = path6.join;
-    var resolve2 = path6.resolve;
+    var path7 = __require("node:path");
+    var fs8 = __require("node:fs");
+    var dirname2 = path7.dirname;
+    var basename = path7.basename;
+    var extname = path7.extname;
+    var join2 = path7.join;
+    var resolve2 = path7.resolve;
     module.exports = View;
     function View(name, options) {
       var opts = options || {};
@@ -71185,17 +71587,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path7;
+      var path8;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name);
-      for (var i = 0; i < roots.length && !path7; i++) {
+      for (var i = 0; i < roots.length && !path8; i++) {
         var root = roots[i];
         var loc = resolve2(root, name);
         var dir = dirname2(loc);
         var file2 = basename(loc);
-        path7 = this.resolve(dir, file2);
+        path8 = this.resolve(dir, file2);
       }
-      return path7;
+      return path8;
     };
     View.prototype.render = function render(options, callback) {
       var sync = true;
@@ -71217,21 +71619,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve3(dir, file2) {
       var ext = this.ext;
-      var path7 = join2(dir, file2);
-      var stat = tryStat(path7);
+      var path8 = join2(dir, file2);
+      var stat = tryStat(path8);
       if (stat && stat.isFile()) {
-        return path7;
+        return path8;
       }
-      path7 = join2(dir, basename(file2, ext), "index" + ext);
-      stat = tryStat(path7);
+      path8 = join2(dir, basename(file2, ext), "index" + ext);
+      stat = tryStat(path8);
       if (stat && stat.isFile()) {
-        return path7;
+        return path8;
       }
     };
-    function tryStat(path7) {
-      debug('stat "%s"', path7);
+    function tryStat(path8) {
+      debug('stat "%s"', path8);
       try {
-        return fs7.statSync(path7);
+        return fs8.statSync(path8);
       } catch (e) {
         return void 0;
       }
@@ -72418,15 +72820,15 @@ var require_dist3 = __commonJS({
       let index = 0;
       function consumeUntil(end) {
         const output2 = [];
-        let path6 = "";
+        let path7 = "";
         function writePath() {
-          if (!path6)
+          if (!path7)
             return;
           output2.push({
             type: "text",
-            value: encodePath(path6)
+            value: encodePath(path7)
           });
-          path6 = "";
+          path7 = "";
         }
         while (index < chars.length) {
           const value = chars[index++];
@@ -72438,7 +72840,7 @@ var require_dist3 = __commonJS({
             if (index === chars.length) {
               throw new PathError(`Unexpected end after \\ at index ${index}`, str2);
             }
-            path6 += chars[index++];
+            path7 += chars[index++];
             continue;
           }
           if (value === ":" || value === "*") {
@@ -72482,7 +72884,7 @@ var require_dist3 = __commonJS({
           if (value === "}" || value === "(" || value === ")" || value === "[" || value === "]" || value === "+" || value === "?" || value === "!") {
             throw new PathError(`Unexpected ${value} at index ${index - 1}`, str2);
           }
-          path6 += value;
+          path7 += value;
         }
         if (end) {
           throw new PathError(`Unexpected end at index ${index}, expected ${end}`, str2);
@@ -72492,17 +72894,17 @@ var require_dist3 = __commonJS({
       }
       return new TokenData(consumeUntil(""), str2);
     }
-    function compile2(path6, options = {}) {
+    function compile2(path7, options = {}) {
       const { encode: encode5 = encodeURIComponent, delimiter = DEFAULT_DELIMITER } = options;
-      const data2 = typeof path6 === "object" ? path6 : parse4(path6, options);
+      const data2 = typeof path7 === "object" ? path7 : parse4(path7, options);
       const fn = tokensToFunction(data2.tokens, delimiter, encode5);
-      return function path7(params = {}) {
+      return function path8(params = {}) {
         const missing = [];
-        const path8 = fn(params, missing);
+        const path9 = fn(params, missing);
         if (missing.length) {
           throw new TypeError(`Missing parameters: ${missing.join(", ")}`);
         }
-        return path8;
+        return path9;
       };
     }
     function tokensToFunction(tokens, delimiter, encode5) {
@@ -72564,9 +72966,9 @@ var require_dist3 = __commonJS({
         return encodeValue(value);
       };
     }
-    function match(path6, options = {}) {
+    function match(path7, options = {}) {
       const { decode: decode4 = decodeURIComponent, delimiter = DEFAULT_DELIMITER } = options;
-      const { regexp, keys } = pathToRegexp(path6, options);
+      const { regexp, keys } = pathToRegexp(path7, options);
       const decoders = keys.map((key) => {
         if (decode4 === false)
           return NOOP_VALUE;
@@ -72578,7 +72980,7 @@ var require_dist3 = __commonJS({
         const m = regexp.exec(input2);
         if (!m)
           return false;
-        const path7 = m[0];
+        const path8 = m[0];
         const params = /* @__PURE__ */ Object.create(null);
         for (let i = 1; i < m.length; i++) {
           if (m[i] === void 0)
@@ -72587,21 +72989,21 @@ var require_dist3 = __commonJS({
           const decoder = decoders[i - 1];
           params[key.name] = decoder(m[i]);
         }
-        return { path: path7, params };
+        return { path: path8, params };
       };
     }
-    function pathToRegexp(path6, options = {}) {
+    function pathToRegexp(path7, options = {}) {
       const { delimiter = DEFAULT_DELIMITER, end = true, sensitive = false, trailing = true } = options;
       const keys = [];
       let source = "";
       let combinations = 0;
-      function process2(path7) {
-        if (Array.isArray(path7)) {
-          for (const p of path7)
+      function process2(path8) {
+        if (Array.isArray(path8)) {
+          for (const p of path8)
             process2(p);
           return;
         }
-        const data2 = typeof path7 === "object" ? path7 : parse4(path7, options);
+        const data2 = typeof path8 === "object" ? path8 : parse4(path8, options);
         flatten(data2.tokens, 0, [], (tokens) => {
           if (combinations >= 256) {
             throw new PathError("Too many path combinations", data2.originalPath);
@@ -72612,7 +73014,7 @@ var require_dist3 = __commonJS({
           combinations++;
         });
       }
-      process2(path6);
+      process2(path7);
       let pattern = `^(?:${source})`;
       if (trailing)
         pattern += "(?:" + escape2(delimiter) + "$)?";
@@ -72878,16 +73280,16 @@ var require_layer = __commonJS({
     var TRAILING_SLASH_REGEXP = /\/+$/;
     var MATCHING_GROUP_REGEXP = /\((?:\?<(.*?)>)?(?!\?)/g;
     module.exports = Layer;
-    function Layer(path6, options, fn) {
+    function Layer(path7, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path6, options, fn);
+        return new Layer(path7, options, fn);
       }
-      debug("new %o", path6);
+      debug("new %o", path7);
       const opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
-      this.rawPath = Array.isArray(path6) ? path6.flat(Infinity) : path6;
-      this.slash = path6 === "/" && opts.end === false;
+      this.rawPath = Array.isArray(path7) ? path7.flat(Infinity) : path7;
+      this.slash = path7 === "/" && opts.end === false;
       function matcher(_path) {
         if (_path instanceof RegExp) {
           const keys = [];
@@ -72926,7 +73328,7 @@ var require_layer = __commonJS({
           decode: decodeParam
         });
       }
-      this.matchers = Array.isArray(this.rawPath) ? this.rawPath.map(matcher) : [matcher(path6)];
+      this.matchers = Array.isArray(this.rawPath) ? this.rawPath.map(matcher) : [matcher(path7)];
     }
     Layer.prototype.handleError = function handleError2(error62, req, res, next) {
       const fn = this.handle;
@@ -73037,15 +73439,15 @@ var require_layer = __commonJS({
         return ret;
       }
     }
-    Layer.prototype.match = function match(path6) {
+    Layer.prototype.match = function match(path7) {
       let match2;
       let i = 0;
-      if (path6 != null) {
+      if (path7 != null) {
         if (this.slash) {
           return { params: {}, path: "", keys: [], pattern: this.rawPath };
         }
         while (!match2 && i < this.matchers.length) {
-          match2 = this.matchers[i](path6);
+          match2 = this.matchers[i](path7);
           i++;
         }
       }
@@ -73073,13 +73475,13 @@ var require_layer = __commonJS({
         throw err;
       }
     }
-    function loosen(path6) {
-      if (path6 instanceof RegExp || path6 === "/") {
-        return path6;
+    function loosen(path7) {
+      if (path7 instanceof RegExp || path7 === "/") {
+        return path7;
       }
-      return Array.isArray(path6) ? path6.map(function(p) {
+      return Array.isArray(path7) ? path7.map(function(p) {
         return loosen(p);
-      }) : String(path6).replace(TRAILING_SLASH_REGEXP, "");
+      }) : String(path7).replace(TRAILING_SLASH_REGEXP, "");
     }
   }
 });
@@ -73095,9 +73497,9 @@ var require_route = __commonJS({
     var flatten = Array.prototype.flat;
     var methods = METHODS2.map((method) => method.toLowerCase());
     module.exports = Route;
-    function Route(path6) {
-      debug("new %o", path6);
-      this.path = path6;
+    function Route(path7) {
+      debug("new %o", path7);
+      this.path = path7;
       this.stack = [];
       this.methods = /* @__PURE__ */ Object.create(null);
     }
@@ -73316,8 +73718,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        const path6 = getPathname(req);
-        if (path6 == null) {
+        const path7 = getPathname(req);
+        if (path7 == null) {
           return done(layerError);
         }
         let layer;
@@ -73327,7 +73729,7 @@ var require_router = __commonJS({
           layer = stack[idx++];
           route = layer.route;
           try {
-            match = layer.match(path6);
+            match = layer.match(path7);
           } catch (err2) {
             recordError(req, err2);
             layerError = layerError || err2;
@@ -73366,18 +73768,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handleRequest(req, res, next);
           } else {
-            trimPrefix(layer, layerError, match.path, path6);
+            trimPrefix(layer, layerError, match.path, path7);
           }
           sync = 0;
         });
       }
-      function trimPrefix(layer, layerError, layerPath, path6) {
+      function trimPrefix(layer, layerError, layerPath, path7) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path6.substring(0, layerPath.length)) {
+          if (layerPath !== path7.substring(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          const c = path6[layerPath.length];
+          const c = path7[layerPath.length];
           if (c && c !== "/") {
             next(layerError);
             return;
@@ -73401,7 +73803,7 @@ var require_router = __commonJS({
     };
     Router2.prototype.use = function use(handler) {
       let offset = 0;
-      let path6 = "/";
+      let path7 = "/";
       if (typeof handler !== "function") {
         let arg = handler;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -73409,7 +73811,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path6 = handler;
+          path7 = handler;
         }
       }
       const callbacks = flatten.call(slice.call(arguments, offset), Infinity);
@@ -73421,8 +73823,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("argument handler must be a function");
         }
-        debug("use %o %s", path6, fn.name || "<anonymous>");
-        const layer = new Layer(path6, {
+        debug("use %o %s", path7, fn.name || "<anonymous>");
+        const layer = new Layer(path7, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -73432,9 +73834,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    Router2.prototype.route = function route(path6) {
-      const route2 = new Route(path6);
-      const layer = new Layer(path6, {
+    Router2.prototype.route = function route(path7) {
+      const route2 = new Route(path7);
+      const layer = new Layer(path7, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -73456,8 +73858,8 @@ var require_router = __commonJS({
         }
         const methods2 = route ? route._methods(true) : void 0;
         if (Array.isArray(layer.rawPath)) {
-          for (const path6 of layer.rawPath) {
-            routes.push({ path: path6, methods: methods2 && methods2.slice(), router });
+          for (const path7 of layer.rawPath) {
+            routes.push({ path: path7, methods: methods2 && methods2.slice(), router });
           }
         } else {
           routes.push({ path: layer.rawPath, methods: methods2, router });
@@ -73466,8 +73868,8 @@ var require_router = __commonJS({
       return routes;
     };
     methods.concat("all").forEach(function(method) {
-      Router2.prototype[method] = function(path6) {
-        const route = this.route(path6);
+      Router2.prototype[method] = function(path7) {
+        const route = this.route(path7);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -73717,7 +74119,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path6 = "/";
+      var path7 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -73725,7 +74127,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path6 = fn;
+          path7 = fn;
         }
       }
       var fns = flatten.call(slice.call(arguments, offset), Infinity);
@@ -73735,12 +74137,12 @@ var require_application = __commonJS({
       var router = this.router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path6, fn2);
+          return router.use(path7, fn2);
         }
-        debug(".use app under %s", path6);
-        fn2.mountpath = path6;
+        debug(".use app under %s", path7);
+        fn2.mountpath = path7;
         fn2.parent = this;
-        router.use(path6, function mounted_app(req, res, next) {
+        router.use(path7, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             Object.setPrototypeOf(req, orig.request);
@@ -73752,8 +74154,8 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route(path6) {
-      return this.router.route(path6);
+    app.route = function route(path7) {
+      return this.router.route(path7);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -73796,7 +74198,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path6() {
+    app.path = function path7() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -73812,17 +74214,17 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path6) {
+      app[method] = function(path7) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path6);
+          return this.set(path7);
         }
-        var route = this.route(path6);
+        var route = this.route(path7);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all3(path6) {
-      var route = this.route(path6);
+    app.all = function all3(path7) {
+      var route = this.route(path7);
       var args = slice.call(arguments, 1);
       for (var i = 0; i < methods.length; i++) {
         route[methods[i]].apply(route, args);
@@ -74668,7 +75070,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP(hostname3) ? hostname3.split(".").reverse() : [hostname3];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path6() {
+    defineGetter(req, "path", function path7() {
       return parse4(this).pathname;
     });
     defineGetter(req, "host", function host() {
@@ -75201,32 +75603,32 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs7 = __require("fs");
+    var fs8 = __require("fs");
     var mime = require_mime_types2();
     var ms = require_ms();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path6 = __require("path");
+    var path7 = __require("path");
     var statuses = require_statuses();
     var Stream = __require("stream");
     var util4 = __require("util");
-    var extname = path6.extname;
-    var join2 = path6.join;
-    var normalize = path6.normalize;
-    var resolve2 = path6.resolve;
-    var sep = path6.sep;
+    var extname = path7.extname;
+    var join2 = path7.join;
+    var normalize = path7.normalize;
+    var resolve2 = path7.resolve;
+    var sep = path7.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module.exports = send;
-    function send(req, path7, options) {
-      return new SendStream(req, path7, options);
+    function send(req, path8, options) {
+      return new SendStream(req, path8, options);
     }
-    function SendStream(req, path7, options) {
+    function SendStream(req, path8, options) {
       Stream.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path7;
+      this.path = path8;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -75340,10 +75742,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path7) {
+    SendStream.prototype.redirect = function redirect(path8) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path7);
+        this.emit("directory", res, path8);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -75363,38 +75765,38 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe2(res) {
       var root = this._root;
       this.res = res;
-      var path7 = decode4(this.path);
-      if (path7 === -1) {
+      var path8 = decode4(this.path);
+      if (path8 === -1) {
         this.error(400);
         return res;
       }
-      if (~path7.indexOf("\0")) {
+      if (~path8.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path7) {
-          path7 = normalize("." + sep + path7);
+        if (path8) {
+          path8 = normalize("." + sep + path8);
         }
-        if (UP_PATH_REGEXP.test(path7)) {
-          debug('malicious path "%s"', path7);
+        if (UP_PATH_REGEXP.test(path8)) {
+          debug('malicious path "%s"', path8);
           this.error(403);
           return res;
         }
-        parts = path7.split(sep);
-        path7 = normalize(join2(root, path7));
+        parts = path8.split(sep);
+        path8 = normalize(join2(root, path8));
       } else {
-        if (UP_PATH_REGEXP.test(path7)) {
-          debug('malicious path "%s"', path7);
+        if (UP_PATH_REGEXP.test(path8)) {
+          debug('malicious path "%s"', path8);
           this.error(403);
           return res;
         }
-        parts = normalize(path7).split(sep);
-        path7 = resolve2(path7);
+        parts = normalize(path8).split(sep);
+        path8 = resolve2(path8);
       }
       if (containsDotFile(parts)) {
-        debug('%s dotfile "%s"', this._dotfiles, path7);
+        debug('%s dotfile "%s"', this._dotfiles, path8);
         switch (this._dotfiles) {
           case "allow":
             break;
@@ -75408,13 +75810,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path7);
+        this.sendIndex(path8);
         return res;
       }
-      this.sendFile(path7);
+      this.sendFile(path8);
       return res;
     };
-    SendStream.prototype.send = function send2(path7, stat) {
+    SendStream.prototype.send = function send2(path8, stat) {
       var len = stat.size;
       var options = this.options;
       var opts = {};
@@ -75426,9 +75828,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path7);
-      this.setHeader(path7, stat);
-      this.type(path7);
+      debug('pipe "%s"', path8);
+      this.setHeader(path8, stat);
+      this.type(path8);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -75477,30 +75879,30 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path7, opts);
+      this.stream(path8, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path7) {
+    SendStream.prototype.sendFile = function sendFile(path8) {
       var i = 0;
       var self2 = this;
-      debug('stat "%s"', path7);
-      fs7.stat(path7, function onstat(err, stat) {
-        var pathEndsWithSep = path7[path7.length - 1] === sep;
-        if (err && err.code === "ENOENT" && !extname(path7) && !pathEndsWithSep) {
+      debug('stat "%s"', path8);
+      fs8.stat(path8, function onstat(err, stat) {
+        var pathEndsWithSep = path8[path8.length - 1] === sep;
+        if (err && err.code === "ENOENT" && !extname(path8) && !pathEndsWithSep) {
           return next(err);
         }
         if (err) return self2.onStatError(err);
-        if (stat.isDirectory()) return self2.redirect(path7);
+        if (stat.isDirectory()) return self2.redirect(path8);
         if (pathEndsWithSep) return self2.error(404);
-        self2.emit("file", path7, stat);
-        self2.send(path7, stat);
+        self2.emit("file", path8, stat);
+        self2.send(path8, stat);
       });
       function next(err) {
         if (self2._extensions.length <= i) {
           return err ? self2.onStatError(err) : self2.error(404);
         }
-        var p = path7 + "." + self2._extensions[i++];
+        var p = path8 + "." + self2._extensions[i++];
         debug('stat "%s"', p);
-        fs7.stat(p, function(err2, stat) {
+        fs8.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self2.emit("file", p, stat);
@@ -75508,7 +75910,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path7) {
+    SendStream.prototype.sendIndex = function sendIndex(path8) {
       var i = -1;
       var self2 = this;
       function next(err) {
@@ -75516,9 +75918,9 @@ var require_send = __commonJS({
           if (err) return self2.onStatError(err);
           return self2.error(404);
         }
-        var p = join2(path7, self2._index[i]);
+        var p = join2(path8, self2._index[i]);
         debug('stat "%s"', p);
-        fs7.stat(p, function(err2, stat) {
+        fs8.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self2.emit("file", p, stat);
@@ -75527,10 +75929,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream4(path7, options) {
+    SendStream.prototype.stream = function stream4(path8, options) {
       var self2 = this;
       var res = this.res;
-      var stream5 = fs7.createReadStream(path7, options);
+      var stream5 = fs8.createReadStream(path8, options);
       this.emit("stream", stream5);
       stream5.pipe(res);
       function cleanup() {
@@ -75545,17 +75947,17 @@ var require_send = __commonJS({
         self2.emit("end");
       });
     };
-    SendStream.prototype.type = function type2(path7) {
+    SendStream.prototype.type = function type2(path8) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var ext = extname(path7);
+      var ext = extname(path8);
       var type3 = mime.contentType(ext) || "application/octet-stream";
       debug("content-type %s", type3);
       res.setHeader("Content-Type", type3);
     };
-    SendStream.prototype.setHeader = function setHeader(path7, stat) {
+    SendStream.prototype.setHeader = function setHeader(path8, stat) {
       var res = this.res;
-      this.emit("headers", res, path7, stat);
+      this.emit("headers", res, path8, stat);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -75613,9 +76015,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode4(path7) {
+    function decode4(path8) {
       try {
-        return decodeURIComponent(path7);
+        return decodeURIComponent(path8);
       } catch (err) {
         return -1;
       }
@@ -75759,7 +76161,7 @@ var require_response = __commonJS({
     var http3 = __require("node:http");
     var onFinished = require_on_finished();
     var mime = require_mime_types2();
-    var path6 = __require("node:path");
+    var path7 = __require("node:path");
     var pathIsAbsolute = __require("node:path").isAbsolute;
     var statuses = require_statuses();
     var sign = require_cookie_signature().sign;
@@ -75768,9 +76170,9 @@ var require_response = __commonJS({
     var setCharset = require_utils3().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path6.extname;
-    var resolve2 = path6.resolve;
-    var basename = path6.basename;
+    var extname = path7.extname;
+    var resolve2 = path7.resolve;
+    var basename = path7.basename;
     var vary = require_vary();
     var { Buffer: Buffer2 } = __require("node:buffer");
     var res = Object.create(http3.ServerResponse.prototype);
@@ -75914,26 +76316,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path7, options, callback) {
+    res.sendFile = function sendFile(path8, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path7) {
+      if (!path8) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path7 !== "string") {
+      if (typeof path8 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !pathIsAbsolute(path7)) {
+      if (!opts.root && !pathIsAbsolute(path8)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path7);
+      var pathname = encodeURI(path8);
       opts.etag = this.app.enabled("etag");
       var file2 = send(req, pathname, opts);
       sendfile(res2, file2, opts, function(err) {
@@ -75944,7 +76346,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.download = function download(path7, filename, options, callback) {
+    res.download = function download(path8, filename, options, callback) {
       var done = callback;
       var name = filename;
       var opts = options || null;
@@ -75961,7 +76363,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition.create(basename(name || path7))
+        "Content-Disposition": contentDisposition.create(basename(name || path8))
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -75974,7 +76376,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve2(path7) : path7;
+      var fullPath = !opts.root ? resolve2(path8) : path8;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type2) {
@@ -76258,11 +76660,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl2.original(req);
-        var path6 = parseUrl2(req).pathname;
-        if (path6 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path6 = "";
+        var path7 = parseUrl2(req).pathname;
+        if (path7 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path7 = "";
         }
-        var stream4 = send(req, path6, opts);
+        var stream4 = send(req, path7, opts);
         stream4.on("directory", onDirectory);
         if (setHeaders) {
           stream4.on("headers", setHeaders);
@@ -77964,18 +78366,18 @@ function cookieCompare(a, b) {
   cmp = (a.creationIndex || 0) - (b.creationIndex || 0);
   return cmp;
 }
-function defaultPath(path6) {
-  if (!path6 || path6.slice(0, 1) !== "/") {
+function defaultPath(path7) {
+  if (!path7 || path7.slice(0, 1) !== "/") {
     return "/";
   }
-  if (path6 === "/") {
-    return path6;
+  if (path7 === "/") {
+    return path7;
   }
-  const rightSlash = path6.lastIndexOf("/");
+  const rightSlash = path7.lastIndexOf("/");
   if (rightSlash === 0) {
     return "/";
   }
-  return path6.slice(0, rightSlash);
+  return path7.slice(0, rightSlash);
 }
 function domainMatch(domain2, cookieDomain, canonicalize) {
   if (domain2 == null || cookieDomain == null) {
@@ -78221,18 +78623,18 @@ var init_dist = __esm({
       /**
        * @internal No doc because this is an overload that supports the implementation
        */
-      findCookie(domain2, path6, key, callback) {
+      findCookie(domain2, path7, key, callback) {
         const promiseCallback = createPromiseCallback(callback);
-        if (domain2 == null || path6 == null || key == null) {
+        if (domain2 == null || path7 == null || key == null) {
           return promiseCallback.resolve(void 0);
         }
-        const result = this.idx[domain2]?.[path6]?.[key];
+        const result = this.idx[domain2]?.[path7]?.[key];
         return promiseCallback.resolve(result);
       }
       /**
        * @internal No doc because this is an overload that supports the implementation
        */
-      findCookies(domain2, path6, allowSpecialUseDomain = false, callback) {
+      findCookies(domain2, path7, allowSpecialUseDomain = false, callback) {
         if (typeof allowSpecialUseDomain === "function") {
           callback = allowSpecialUseDomain;
           allowSpecialUseDomain = true;
@@ -78243,7 +78645,7 @@ var init_dist = __esm({
           return promiseCallback.resolve([]);
         }
         let pathMatcher;
-        if (!path6) {
+        if (!path7) {
           pathMatcher = function matchAll2(domainIndex) {
             for (const curPath in domainIndex) {
               const pathIndex = domainIndex[curPath];
@@ -78258,7 +78660,7 @@ var init_dist = __esm({
         } else {
           pathMatcher = function matchRFC(domainIndex) {
             for (const cookiePath in domainIndex) {
-              if (pathMatch(path6, cookiePath)) {
+              if (pathMatch(path7, cookiePath)) {
                 const pathIndex = domainIndex[cookiePath];
                 for (const key in pathIndex) {
                   const value = pathIndex[key];
@@ -78286,14 +78688,14 @@ var init_dist = __esm({
        */
       putCookie(cookie, callback) {
         const promiseCallback = createPromiseCallback(callback);
-        const { domain: domain2, path: path6, key } = cookie;
-        if (domain2 == null || path6 == null || key == null) {
+        const { domain: domain2, path: path7, key } = cookie;
+        if (domain2 == null || path7 == null || key == null) {
           return promiseCallback.resolve(void 0);
         }
         const domainEntry = this.idx[domain2] ?? /* @__PURE__ */ Object.create(null);
         this.idx[domain2] = domainEntry;
-        const pathEntry = domainEntry[path6] ?? /* @__PURE__ */ Object.create(null);
-        domainEntry[path6] = pathEntry;
+        const pathEntry = domainEntry[path7] ?? /* @__PURE__ */ Object.create(null);
+        domainEntry[path7] = pathEntry;
         pathEntry[key] = cookie;
         return promiseCallback.resolve(void 0);
       }
@@ -78307,20 +78709,20 @@ var init_dist = __esm({
       /**
        * @internal No doc because this is an overload that supports the implementation
        */
-      removeCookie(domain2, path6, key, callback) {
+      removeCookie(domain2, path7, key, callback) {
         const promiseCallback = createPromiseCallback(callback);
-        delete this.idx[domain2]?.[path6]?.[key];
+        delete this.idx[domain2]?.[path7]?.[key];
         return promiseCallback.resolve(void 0);
       }
       /**
        * @internal No doc because this is an overload that supports the implementation
        */
-      removeCookies(domain2, path6, callback) {
+      removeCookies(domain2, path7, callback) {
         const promiseCallback = createPromiseCallback(callback);
         const domainEntry = this.idx[domain2];
         if (domainEntry) {
-          if (path6) {
-            delete domainEntry[path6];
+          if (path7) {
+            delete domainEntry[path7];
           } else {
             delete this.idx[domain2];
           }
@@ -78346,8 +78748,8 @@ var init_dist = __esm({
         domains.forEach((domain2) => {
           const domainEntry = idx[domain2] ?? {};
           const paths = Object.keys(domainEntry);
-          paths.forEach((path6) => {
-            const pathEntry = domainEntry[path6] ?? {};
+          paths.forEach((path7) => {
+            const pathEntry = domainEntry[path7] ?? {};
             const keys = Object.keys(pathEntry);
             keys.forEach((key) => {
               const keyEntry = pathEntry[key];
@@ -79149,7 +79551,7 @@ var init_dist = __esm({
           return promiseCallback.reject(parameterError);
         }
         const host = canonicalDomain(context.hostname);
-        const path6 = context.pathname || "/";
+        const path7 = context.pathname || "/";
         const potentiallyTrustworthy = isPotentiallyTrustworthy(
           url3,
           this.allowSecureOnLocal
@@ -79180,7 +79582,7 @@ var init_dist = __esm({
               return false;
             }
           }
-          if (!allPaths && typeof c.path === "string" && !pathMatch(path6, c.path)) {
+          if (!allPaths && typeof c.path === "string" && !pathMatch(path7, c.path)) {
             return false;
           }
           if (c.secure && !potentiallyTrustworthy) {
@@ -79212,7 +79614,7 @@ var init_dist = __esm({
         }
         store.findCookies(
           host,
-          allPaths ? null : path6,
+          allPaths ? null : path7,
           this.allowSpecialUseDomain,
           (err, cookies) => {
             if (err) {
@@ -79965,14 +80367,14 @@ var init_openapi_Cuk4vbWB = __esm({
       const paths = {};
       const endpointSchemas = {};
       for (const platform of PLATFORMS2) for (const [short, def] of Object.entries(REGISTRIES[platform])) {
-        const path6 = `/api/${platform}${def.route}`;
-        if (paths[path6]) throw new Error(`\u8DEF\u5F84\u91CD\u590D\uFF1A${path6}\uFF08${def.name} \u4E0E\u5DF2\u6709\u6761\u76EE\u649E\u8F66\uFF09`);
+        const path7 = `/api/${platform}${def.route}`;
+        if (paths[path7]) throw new Error(`\u8DEF\u5F84\u91CD\u590D\uFF1A${path7}\uFF08${def.name} \u4E0E\u5DF2\u6709\u6761\u76EE\u649E\u8F66\uFF09`);
         if (!def.doc?.summary) throw new Error(`${def.name} \u7F3A doc.summary \u2014\u2014 \u89C1 test/contracts/endpoint-doc.test.ts`);
         const operationId = `${platform}_${short}`;
         const dataSchema = responseSchemas.byEndpoint[operationId];
         if (dataSchema) endpointSchemas[operationId] = dataSchema;
         const responses = responsesOf(dataSchema ? { $ref: `#/components/schemas/${operationId}` } : void 0);
-        paths[path6] = { get: {
+        paths[path7] = { get: {
           operationId,
           tags: [platform],
           summary: def.doc.summary,
@@ -80029,9 +80431,9 @@ var init_openapi_Cuk4vbWB = __esm({
 // node_modules/@ikenxuan/amagi/dist/src-DkFuY81h.mjs
 import crypto3, { constants, createCipheriv as createCipheriv2, createHash as createHash2, createPublicKey as createPublicKey2, publicEncrypt, randomBytes as randomBytes2, randomInt, randomUUID as randomUUID2 } from "node:crypto";
 import { gzipSync as gzipSync2 } from "node:zlib";
-import fs2, { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import path2, { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import fs3, { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import path3, { dirname, join, resolve } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { EventEmitter as EventEmitter2 } from "node:events";
 import { Buffer as Buffer$1 } from "node:buffer";
 function getProtoType() {
@@ -80130,7 +80532,7 @@ function CreateAmagiApp(options = {}) {
   if (!(this instanceof CreateAmagiApp)) return createClient(options);
   return createClient(options);
 }
-var import_protobufjs, import_express, commentTypeUnion, commentTypeSchema, commentModeUnion, commentModeSchema, BilibiliAPI$1, bilibiliApiUrls$1, type, PHASE_ORDER, stepsToSigner, defineEndpoint, internalParam, isInternalParam, internalParamKeysOf, defineBilibiliEndpoint, articleCards, articleContent, articleInfo, articleListInfo, avToBv, bangumiInfo, bangumiStream, bvToAv, captchaFromVoucher, commentReplies$3, comments$3, dynamicDetail, emojiList$4, liveRoomInfo$2, liveRoomInit, loginQrcode$1, loginStatus, qrcodeStatus, uploaderTotalViews, userCard, userDynamicList, userLiveStatus, userSpaceInfo, validateCaptcha, DANMAKU_PROTO_JSON, DmSegMobileReplyType, videoDanmaku, bilibiliRegistry, appRequest, anonymousAppRequest, uniqueAppItems, detectAnticrawler, AC_NONCE_COOKIE, detectAnticrawlerCookie, isDouyinArgusBody, SIGNATURE_REFUSAL_MARKERS, douyinSignatureRefusal, BDTURING_HEADERS, SILENT_SUBTYPE, decodeBdturing, subtypeOf, douyinVerifyParams, isDouyinCaptchaHeader, VERIFY_CENTER_MARKER, hasVerifyCenterDecision, isDouyinCaptchaBody, anticrawlerVerdict, douyinJudge, awemeJudge, signerEndpointUrl, requireAppSession, requireAppSigner, signAppRequest, defineAwemeEndpoint, defineAnonymousAwemeEndpoint, commandTrans, commentReplies$2, comments$2, WEB_COOKIE_WORK_QUERY, WEB_COOKIE_WORK_UA, requireWebCookie, prepareWebCookieWork, webCookieWorkRequest, webCookieWork, createDouyinConfig, DOUYIN_GUEST_DROP_HEADERS, DOUYIN_ANDROID_UA, emojiResource, WEB_MOBILE_COMMENT_QUERY, WEB_MOBILE_COMMENT_UA, webMobileCommentRequest, isWebMobileComment, withRequestUa, commentSign, commentReplySign, WEB_HEAD, WEB_WORKDETAIL_VERSION_OVERRIDE, WEB_SEARCH_VERSION_OVERRIDE, webEnv, webQuery, WEB_MOBILE_WORK_QUERY, WEB_MOBILE_WORK_UA, webMobileWorkDetailRequest, signDefaultWorkDetail, workDetailSign, normalizeWorkDetail, buildQueryString$3, fp$1, GUEST_BASE$1, EMOJI_RESOURCE_URL$1, DouyinAPI$1, createDouyinApiUrls, douyinApiUrls$1, DOUYIN_RISK_RETRY, defineDouyinEndpoint, guestEmojiResource, feed, imageAlbumWork$1, mixAweme$1, musicAwemeList$1, musicInfo$1, parseWork$1, shareCarrierParse, shareSettings, shortUrl$1, slidesWork$1, suggestWords$1, textWork$1, userProfile$4, userVideoList$1, awemeRegistry, douyinGuestAppRegistry, douyinAppRegistry, commentReplies$1, comments$1, DANMAKU_MAX_DURATION_MS, danmakuList$1, dynamicEmojiList, emojiList$3, guestMusicAwemeList, guestMusicInfo, guestUserInfo, douyinRefererUrl, withDouyinReferer, imageAlbumWork, liveRoomInfo$1, loginQrcode, mixAweme, musicAwemeList, musicInfo, parseWork, parseDouyinMultiJson, filterSearchResponses, searchJudge, SEARCH_TYPE_FIELD, search, shortUrlJudge, shortUrl, slidesInfoRequest, slidesInfo, slidesWork, suggestWords, textWork, userFavoriteList, userProfile$3, userRecommendList, userVideoList, douyinWebRegistry, douyinLegacyRegistry, douyinRegistry, jsonSourceSupported, nativeAxiosTransformSources, nativeAxiosTransforms, bigintSafeReviver, hasNativeAxiosTransform, transformResponseBigintSafe, bigintSafeParseConfig, RECOVERABLE_ERROR_CODES$1, RETRY_DELAY_BASE_MS, isRecoverableErrno, isRetryableStatus, backoffDelayMs, retryReasonCode, decideRetry, TraceCollector, TransportError, defaultSleep$1, completeAxios, toAmagiHeaders, extractSetCookie, HttpClient, credentialUserAgent, scopes, nextScope, scopeId, credentialScope, sendCredentialRequest, TTL_MS$2, MAX_CACHE_ENTRIES$1, cache$3, inflight$2, generation$1, object2, classify, checkDouyinLoginState, isDouyinCookieUsable, clearDouyinLoginStateCache, KUAISHOU_DANMAKU_QUERY, KUAISHOU_SUB_COMMENT_FIELDS, KUAISHOU_SUB_COMMENTS_QUERY, createKuaishouPcRestRequest, KUAISHOU_H5_HOST, createKuaishouH5Request, h5PhotoReferer, createKuaishouLiveApiRequest$1, API$1, kuaishouApiUrls$1, KUAISHOU_DID_RANDOM_BYTES, KUAISHOU_DID_PATTERN, randomKuaishouDid, isValidKuaishouDid, createKuaishouDidState, buildKuaishouDidCookie, kuaishouDidState, kuaishouDidPrepare, KUAISHOU_PC_CONTEXT_COOKIE, kuaishouPcPrepare, KUAISHOU_PC_CAPTCHA_RESULT, KUAISHOU_H5_CAPTCHA_RESULT, CAPTCHA_HOST, VERIFY_PAGE_ENTRY$2, withProtocol$1, onCaptchaHost, isVerifyPage, queryOf, str$1, verifyType, parseH5Config, normalizeChallenge, parseKuaishouCaptcha, kuaishouJudge, CAPTCHA_VERDICT$1, isCaptchaError, kuaishouGraphqlCaptchaVerdict, kuaishouGraphqlNullVerdict, KUAISHOU_RESULT_VERDICTS, kuaishouResultVerdict, defineKuaishouEndpoint, kuaishouLiveApiJudge, hasNextCursor, nodeOf, itemsOf, cursorOf, commentReplies, KUAISHOU_DEFAULT_TIMEOUT, userAgentOf$3, createKuaishouConfig, kuaishouH5Headers, KUAISHOU_H5_DROP_HEADERS, subCommentKey, mergeSubCommentsMap, comments, DANMAKU_MAX_WINDOW_MS, DANMAKU_SCAN_STEP_MS, DANMAKU_MAX_RANGE_MS, resolveScanRange, danmakuList, emojiList$2, emotionPackageList, liveRoomInfo, loginUserProfile, searchUser$2, searchWorkList, slideFeed, KUAISHOU_PROFILE_TAB_TYPE_MAP, KUAISHOU_BAN_STATE_MAP, isErrorDetailLike, isRecord, hasPopulatedRecord, pickFirstNonEmptyString, createEmptyUserListTabData, createEmptyUserPublicTabData, createEmptyUserProfileResult, createDerivedFollowState, createDerivedFollowButtonState, resolveUserProfileTabData, resolveKuaishouLiveDetailData, normalizeKuaishouLiveAuthor, mergeKuaishouLiveAuthor, mapLiveDetailToUserProfileLiveInfo, userProfile$2, userWorkList, kuaishouRegistry, SEARCH_SORT_TYPE, SEARCH_NOTE_TYPE, buildQueryString$2, LIVE_ROOM_BASE, homeFeed$1, noteDetail$1, noteComments$1, subComments$1, userProfile$1, userNoteList$1, emojiList$1, searchNotes$1, searchUser$1, searchHotList$1, liveRoom$1, liveStatus$1, liveSquare$1, xiaohongshuApiUrls$1, defineXiaohongshuEndpoint, emojiList, homeFeed, liveRoom, extraInfoObject, extraInfoJson, liveSquare, liveStatus, noteComments, noteDetail, searchHotList, searchNotes, VERIFY_PAGE_ENTRY$1, CONFIG_API_PATH, CONFIG_HOST, CONFIG_HOST_OVERSEAS, OVERSEAS_UUID_PREFIXES, headerOf, configUrlFor, parseXiaohongshuCaptcha, CAPTCHA_VERDICT, xiaohongshuJudge, searchUser, subComments, userNoteList, xiaohongshuRegistry, APP_ENDPOINTS, douyinChannelOf, API_NAMES, TRACE_REASONS, SUCCESS_MESSAGE, resolveTarget, runPaginated, attachCookie, defaultRequestId, defaultSleep, extractPlatformMessage, extractPlatformCode, toValidationIssues, makeError, fromVerdict, classifyThrown, resolveSigner, settledWithConcurrency, execute, METHOD_NAMES, fullNameOf, methodNameOf, resolveBoundRequest, methodNameFor, callEndpoint, createFetcherFromRegistry, createApi, createBilibiliConfig, bilibiliJudge, createBilibiliSigners, createAwemeConfig, AppCookieJar, DEFAULT_APP_VERSION, appVersionMetadata, appUserAgent, createAppDevice, completeAppUrl, registrationBody, objectOf$2, appHeaders, signOwnedRequest, registerDevice, acquireCookies, loadAppSnapshot, saveAppSnapshot, appSessionFileForModule, defaultFile, defaultAppSessionFile, resolveAppSessionFile, sessions, persisted, appGuestSessionFor, AppGuestSession, MULTIPLIER, MODULUS, CHARSET, DEFAULT_HREF, KNOWN_AC_SIGNATURE_PROFILE, hashAdd, hashXor, emit30, computeAcSignature, AC_SIGNATURE_HREF, TTL_MS$1, cache$2, ANONYMOUS_KEY, SESSION_COOKIE_NAMES, identityOf, hasSignaturePair, rememberDouyinAcNonce, applyDouyinAcNonce, withProtocol, parseDouyinSliderPage, WAF_CHALLENGE_COOKIE, MAX_PROBE, solveWafChallenge, acNonceFrom, solveDouyinAnticrawler, VERIFY_PAGE_ENTRY, VERIFY_API_HOST, textOf$1, challengeFrom, parseDouyinCaptcha, DOUYIN_WEB_TTWID_PAYLOAD, DEFAULT_TTWID_UA, testEnvGuard$1, ttwidDisabledByEnv, defaultPostTtwidRegister, pickTtwid, registerDouyinTtwid, cache$1, failedAt, inflight$1, TTWID_CACHE_TTL_MS, TTWID_FAIL_COOLDOWN_MS, CACHE_MAX_ENTRIES$1, ensureDouyinTtwid, DEFAULT_MINT_UA, testEnvGuard, mintDisabledByEnv, defaultGetHome, setCookieValue, mintDouyinVisitorCookie, mergeVisitorCookie, withFallbackTtwid, cache2, mintInflight, CACHE_MAX_ENTRIES, ensureDouyinVisitorCookie, createDouyinSigners, createKuaishouSigners, XIAOHONGSHU_DEFAULT_TIMEOUT, userAgentOf$2, createXiaohongshuConfig, createXiaohongshuSigners, V6_ALIGNED_BUS_EVENT_NAMES, SESSION_BUS_EVENT_NAMES, AMAGI_BUS_EVENT_NAMES, EventBus, createEventBus, createTransportEmitter, PLATFORM_RUNTIME, PLATFORM_CONFIGS, makeClientCtx, makeSessionHttp, createStaticFetcher, TypedEventEmitter, amagiEvents, emitLog, emitNetworkRetry, emitNetworkError, emitApiSuccess, emitApiError, emitLogDebug, BDMS_SDK_VERSION, PASSPORT_PAGE_ID, PASSPORT_DETECT_FLAGS, PASSPORT_BROWSER_INFO, aBogus2, createV6Success, createV6Error, RECOVERABLE_ERROR_CODES, DEFAULT_MAX_RETRIES, RETRY_DELAY_BASE, isRecoverableError, delay, createNetworkErrorResult, cleanUserAgent, fetchData, fetchResponse, isNetworkErrorResult, INTERNAL_PREFIX, isInternal, isDeletion, CookieJar$1, APP_KEY, PASSPORT_AID, LOGIN_HOST, WEB_HOST, JSSDK_VERSION, LITE_JSSDK_VERSION, LITE_AUTHN_VERSION, SDK_VERSIONS, ENV_VIEWPORT, sha256Hex, hmacSha256, hexToBytes, xor5Hex, randomHex, utcNoonTimestamp, serializeSorted, makeSignAndQs, makePNo, deriveKey, makeAidSign, makeAccountSdkSourceInfo, makeCommonParams, makeLiteParams, serializeQuery, CLIENT_DATA_COOKIE, CLIENT_WEB_DOMAIN_COOKIE, SERVER_DATA_COOKIE, SERVER_DATA_HEADER, KEY_ENTRY, TICKET_ENTRY, TS_SIGN_ENTRY, ECDH_ENTRY, GUARD_VERSION, ITERATION_VERSION, P256_SPKI_PREFIX, REQ_CONTENT, compactJson, readServerPublicKey, TicketGuard, PASSPORT_USER_AGENT, DEFAULT_TIMEOUT, MAX_REDIRECT_HOPS, CLIENT_HINTS, parseJson, deriveVerifyPortrait, DouyinPassportClient, ERROR_SECOND_VERIFY, ERROR_WRONG_CODE, ERROR_RATE_LIMITED, RISK_ERROR_CODES, ERROR_POLL_BUSY, BUSY_BACKOFF$1, MIN_INTERVAL, DEFAULT_INTERVAL, STD_KEYS, asString, asNumber, readErrorCode, readMessage, parseQrcode, parseVerifyWays, parseVerifyContext, parsePollResult, parseSendCodeResult, parseValidateCodeResult, rotl2, tj, ff2, gg2, IV, strToBytes, expand2, compress2, pad2, sm3, sm3Twice, sm3Hex, SMS_VERIFY_WAY, SMS_ACT_TYPE, SMS_CODE_WAY_PATTERN, isSmsCodeVerifyWay, resolveVerifyWay, buildVerifyBody, passport_exports, NEXT_URL$1, passportError, run, createStaticAwemeFetcher, douyinFetcher, createBoundDouyinFetcher, createDouyinFetcher, bilibiliPhaseOf, mergeSetCookie, bilibiliQrcodeStrategy, BILIBILI_CORRESPOND_PUBKEY, PUBLIC_KEY, COOKIE_INFO_URL, CORRESPOND_URL, COOKIE_REFRESH_URL, CONFIRM_REFRESH_URL, REFRESH_CSRF_RE, getBilibiliCorrespondPath, serializeForm, errorOf$2, pick$2, refreshBilibiliCredential, BilibiliAPI, bilibiliApiUrls, mixinKeyEncTab2, getMixinKey2, encWbi2, getWbiKeys, wbi_sign, qtparam2, createRoutes, createBilibiliRoutes, bilibiliUtils, defaultUserAgent2, douyinSign2, objectOf$1, appData, workHosts, decimalId, urlOf, officialHttps, extractDouyinWorkId, officialShortLink, shareUrls, resolveShortLink, yydsPrefix, parseDouyinYydsCommand, compileCommandPattern, matchDouyinShareCommands, parseDouyinArticleContent, resolveDouyinShareInput, FALLBACK_CODES, canFallback, matchedDetail, resolveDouyinWork, objectOf, textOf, coordinateOf, imageIndexOf, positionOf, extractDouyinTextStickers, signDouyinGuestChallenge, HOME_URL, TTL_MS, MAX_CACHE_ENTRIES, cacheFile, generation, cached2, inflight, diskLoaded, configureDouyinGuestCache, guestCookie, visitorIdOf, handshakeOf, credentialOf, validEntry, saveToDisk, getHome, mergeResponseCookies, doMint, mintDouyinGuestHandshake, mintDouyinGuestCookie, resolveDouyinCredential, createDouyinRoutes, douyinUtils, userAgentOf$1, CTX_BIZ_TRACE_ID, CTX_VERIFY_WAY, CTX_VERIFY, verifyOf, smsChallengeOf, douyinQrcodeStrategy, sendCode, NEXT_URL, BUSY_BACKOFF, LOGIN_ORIGIN, KUAISHOU_LOGIN_SID, START_PATH, SCAN_PATH, ACCEPT_PATH, CALLBACK_PATH, RESULT_OK, RESULT_EXPIRED, IDV_RESULT_MIN, IDV_RESULT_MAX, CAPTCHA_RESULTS, QRCODE_TTL_MS$1, POLL_INTERVAL_MS, CTX_DID, CTX_TOKEN, CTX_SIGNATURE, CTX_STAGE, CTX_COOKIE_KEY, strData$1, str, form, pick$1, resultOf, messageOf, errorOf$1, didOf, loginCookie, sendForm, isServerBusy, challengeFor, assembleCredential, kuaishouQrcodeStrategy, SIGN_INPUT_SKIP_KEYWORD2, KUAISHOU_ANONYMOUS_KWW_KEY2, KUAISHOU_ANONYMOUS_KWW_SUFFIX2, KUAISHOU_ANONYMOUS_KWW_ALPHABET2, kuaishouAnonymousKwwCache2, compareLexicographically2, toComparableEntry2, normalizePathname2, sortSearchParams2, resolveKuaishouHxfalconSignPath2, buildKuaishouHxfalconPayload2, buildKuaishouHxfalconSignInput2, extractCookieValue2, generateKuaishouAnonymousKwwSeed2, encryptKuaishouAnonymousKwwSeed2, deriveKuaishouAnonymousKww2, deriveKuaishouKww2, KUAISHOU_DEFAULT_CAT_VERSION2, KUAISHOU_DEFAULT_COUNT2, KUAISHOU_SECS_STACK_LIMIT2, pureRuntimeState, captureKuaishouEncodeStack2, deriveKuaishouSecsStackTail2, deriveKuaishouSecsState2, getKuaishouPureRuntimeState, kuaishouSign, createKuaishouRoutes, kuaishouUtils, EDITH_ORIGIN, CREATE_PATH, POLL_PATH, STATUS_PATH, QRCODE_TTL_MS, LOGIN_HEADERS, codeStatusToPhase, CTX_COOKIE, CTX_WEB_SSK, CTX_QR_ID, CTX_CODE, strData, userAgentOf, makeLoginSigner, sendSigned, detectStatusChallenge, toCaptchaChallenge, pick2, errorOf, xiaohongshuQrcodeStrategy, GUEST_HEADERS2, COOKIE_RANDOM_CHARS2, toCookieString2, updateCookiesFromResponse2, A1_BODY_LENGTH2, A1_CHECKSUM_LENGTH2, generateA1AndWebId2, crc322, generateWebsectiga2, encryptProfileData2, unwrapScriptingResponse2, createXiaohongshuGuestCookie, xiaohongshuSign, createXiaohongshuRoutes, xiaohongshuUtils, DEFAULT_MIN_INTERVAL_MS, TERMINAL_PHASES, sessionError, createLoginSession, GENERATED_REFERENCE_URL, mountOpenApiSpec, PROFILES, requestProfileOf, resolveDefaultSign, REQUEST_ROUTE, NOT_FORWARDED_KEYS, toRequestConfig, buildRequestSpec, makeRequestDef, toAxiosResponse, createAmagiAdapter, METHODS, DATA_METHODS, createRequestModule, createLegacyClient, requests, createClient, bilibiliFetcher, createBoundBilibiliFetcher, kuaishouFetcher, createBoundKuaishouFetcher, xiaohongshuFetcher, createBoundXiaohongshuFetcher, smartPositiveInteger, BilibiliVideoParamsSchema, BilibiliVideoDownloadParamsSchema, BilibiliCommentParamsSchema, BilibiliCommentReplyParamsSchema, BilibiliUserParamsSchema, BilibiliEmojiParamsSchema, BilibiliBangumiInfoParamsSchema, BilibiliBangumiStreamParamsSchema, BilibiliDynamicParamsSchema, BilibiliLiveParamsSchema, BilibiliValidationSchemas, DouyinWorkParamsSchema, DouyinCommentParamsSchema, DouyinHotWordsParamsSchema, DouyinSearchParamsSchema, DouyinCommentReplyParamsSchema, DouyinUserParamsSchema, DouyinUserListParamsSchema, DouyinValidationSchemas, KuaishouValidationSchemas, SearchSortType, SearchNoteType, SearchSortTypeValues, SearchNoteTypeValues, XiaohongshuValidationSchemas, extractBrowserVersion, buildQueryString, fp, GUEST_BASE, EMOJI_RESOURCE_URL, DouyinAPI, douyinApiUrls, createKuaishouLiveApiRequest, API, kuaishouApiUrls, createAmagiClient, tools, getVersion, VERSION3;
+var import_protobufjs, import_express, commentTypeUnion, commentTypeSchema, commentModeUnion, commentModeSchema, BilibiliAPI$1, bilibiliApiUrls$1, type, PHASE_ORDER, stepsToSigner, defineEndpoint, internalParam, isInternalParam, internalParamKeysOf, defineBilibiliEndpoint, articleCards, articleContent, articleInfo, articleListInfo, avToBv, bangumiInfo, bangumiStream, bvToAv, captchaFromVoucher, commentReplies$3, comments$3, dynamicDetail, emojiList$4, liveRoomInfo$2, liveRoomInit, loginQrcode$1, loginStatus, qrcodeStatus, uploaderTotalViews, userCard, userDynamicList, userLiveStatus, userSpaceInfo, validateCaptcha, DANMAKU_PROTO_JSON, DmSegMobileReplyType, videoDanmaku, bilibiliRegistry, appRequest, anonymousAppRequest, uniqueAppItems, detectAnticrawler, AC_NONCE_COOKIE, detectAnticrawlerCookie, isDouyinArgusBody, SIGNATURE_REFUSAL_MARKERS, douyinSignatureRefusal, BDTURING_HEADERS, SILENT_SUBTYPE, decodeBdturing, subtypeOf, douyinVerifyParams, isDouyinCaptchaHeader, VERIFY_CENTER_MARKER, hasVerifyCenterDecision, isDouyinCaptchaBody, anticrawlerVerdict, douyinJudge, awemeJudge, signerEndpointUrl, requireAppSession, requireAppSigner, signAppRequest, defineAwemeEndpoint, defineAnonymousAwemeEndpoint, commandTrans, commentReplies$2, comments$2, WEB_COOKIE_WORK_QUERY, WEB_COOKIE_WORK_UA, requireWebCookie, prepareWebCookieWork, webCookieWorkRequest, webCookieWork, createDouyinConfig, DOUYIN_GUEST_DROP_HEADERS, DOUYIN_ANDROID_UA, emojiResource, WEB_MOBILE_COMMENT_QUERY, WEB_MOBILE_COMMENT_UA, webMobileCommentRequest, isWebMobileComment, withRequestUa, commentSign, commentReplySign, WEB_HEAD, WEB_WORKDETAIL_VERSION_OVERRIDE, WEB_SEARCH_VERSION_OVERRIDE, webEnv, webQuery, WEB_MOBILE_WORK_QUERY, WEB_MOBILE_WORK_UA, webMobileWorkDetailRequest, signDefaultWorkDetail, workDetailSign, normalizeWorkDetail, buildQueryString$3, fp$1, GUEST_BASE$1, EMOJI_RESOURCE_URL$1, DouyinAPI$1, createDouyinApiUrls, douyinApiUrls$1, DOUYIN_RISK_RETRY, defineDouyinEndpoint, guestEmojiResource, feed, imageAlbumWork$1, mixAweme$1, musicAwemeList$1, musicInfo$1, parseWork$1, shareCarrierParse, shareSettings, shortUrl$1, slidesWork$1, suggestWords$1, textWork$1, userProfile$4, userVideoList$1, awemeRegistry, douyinGuestAppRegistry, douyinAppRegistry, commentReplies$1, comments$1, DANMAKU_MAX_DURATION_MS, danmakuList$1, dynamicEmojiList, emojiList$3, guestMusicAwemeList, guestMusicInfo, guestUserInfo, douyinRefererUrl, withDouyinReferer, imageAlbumWork, liveRoomInfo$1, loginQrcode, mixAweme, musicAwemeList, musicInfo, parseWork, parseDouyinMultiJson, filterSearchResponses, searchJudge, SEARCH_TYPE_FIELD, search, shortUrlJudge, shortUrl, slidesInfoRequest, slidesInfo, slidesWork, suggestWords, textWork, userFavoriteList, userProfile$3, userRecommendList, userVideoList, douyinWebRegistry, douyinLegacyRegistry, douyinRegistry, jsonSourceSupported, nativeAxiosTransformSources, nativeAxiosTransforms, bigintSafeReviver, hasNativeAxiosTransform, transformResponseBigintSafe, bigintSafeParseConfig, RECOVERABLE_ERROR_CODES$1, RETRY_DELAY_BASE_MS, isRecoverableErrno, isRetryableStatus, backoffDelayMs, retryReasonCode, decideRetry, TraceCollector, TransportError, defaultSleep$1, completeAxios, toAmagiHeaders, extractSetCookie, HttpClient, credentialUserAgent, scopes, nextScope, scopeId, credentialScope, sendCredentialRequest, TTL_MS$2, MAX_CACHE_ENTRIES$1, cache$3, inflight$2, generation$1, object2, classify, checkDouyinLoginState, isDouyinCookieUsable, clearDouyinLoginStateCache, KUAISHOU_DANMAKU_QUERY, KUAISHOU_SUB_COMMENT_FIELDS, KUAISHOU_SUB_COMMENTS_QUERY, createKuaishouPcRestRequest, KUAISHOU_H5_HOST, createKuaishouH5Request, h5PhotoReferer, createKuaishouLiveApiRequest$1, API$1, kuaishouApiUrls$1, KUAISHOU_DID_RANDOM_BYTES, KUAISHOU_DID_PATTERN, randomKuaishouDid, isValidKuaishouDid, createKuaishouDidState, buildKuaishouDidCookie, kuaishouDidState, kuaishouDidPrepare, KUAISHOU_PC_CONTEXT_COOKIE, kuaishouPcPrepare, KUAISHOU_PC_CAPTCHA_RESULT, KUAISHOU_H5_CAPTCHA_RESULT, CAPTCHA_HOST, VERIFY_PAGE_ENTRY$2, withProtocol$1, onCaptchaHost, isVerifyPage, queryOf, str$1, verifyType, parseH5Config, normalizeChallenge, parseKuaishouCaptcha, kuaishouJudge, CAPTCHA_VERDICT$1, isCaptchaError, kuaishouGraphqlCaptchaVerdict, kuaishouGraphqlNullVerdict, KUAISHOU_RESULT_VERDICTS, kuaishouResultVerdict, defineKuaishouEndpoint, kuaishouLiveApiJudge, hasNextCursor, nodeOf, itemsOf, cursorOf, commentReplies, KUAISHOU_DEFAULT_TIMEOUT, userAgentOf$3, createKuaishouConfig, kuaishouH5Headers, KUAISHOU_H5_DROP_HEADERS, subCommentKey, mergeSubCommentsMap, comments, DANMAKU_MAX_WINDOW_MS, DANMAKU_SCAN_STEP_MS, DANMAKU_MAX_RANGE_MS, resolveScanRange, danmakuList, emojiList$2, emotionPackageList, liveRoomInfo, loginUserProfile, searchUser$2, searchWorkList, slideFeed, KUAISHOU_PROFILE_TAB_TYPE_MAP, KUAISHOU_BAN_STATE_MAP, isErrorDetailLike, isRecord, hasPopulatedRecord, pickFirstNonEmptyString, createEmptyUserListTabData, createEmptyUserPublicTabData, createEmptyUserProfileResult, createDerivedFollowState, createDerivedFollowButtonState, resolveUserProfileTabData, resolveKuaishouLiveDetailData, normalizeKuaishouLiveAuthor, mergeKuaishouLiveAuthor, mapLiveDetailToUserProfileLiveInfo, userProfile$2, userWorkList, kuaishouRegistry, SEARCH_SORT_TYPE, SEARCH_NOTE_TYPE, buildQueryString$2, LIVE_ROOM_BASE, homeFeed$1, noteDetail$1, noteComments$1, subComments$1, userProfile$1, userNoteList$1, emojiList$1, searchNotes$1, searchUser$1, searchHotList$1, liveRoom$1, liveStatus$1, liveSquare$1, xiaohongshuApiUrls$1, defineXiaohongshuEndpoint, emojiList, homeFeed, liveRoom, extraInfoObject, extraInfoJson, liveSquare, liveStatus, noteComments, noteDetail, searchHotList, searchNotes, VERIFY_PAGE_ENTRY$1, CONFIG_API_PATH, CONFIG_HOST, CONFIG_HOST_OVERSEAS, OVERSEAS_UUID_PREFIXES, headerOf, configUrlFor, parseXiaohongshuCaptcha, CAPTCHA_VERDICT, xiaohongshuJudge, searchUser, subComments, userNoteList, xiaohongshuRegistry, APP_ENDPOINTS, douyinChannelOf, API_NAMES, TRACE_REASONS, SUCCESS_MESSAGE, resolveTarget, runPaginated, attachCookie, defaultRequestId, defaultSleep, extractPlatformMessage, extractPlatformCode, toValidationIssues, makeError, fromVerdict, classifyThrown, resolveSigner, settledWithConcurrency, execute, METHOD_NAMES, fullNameOf, methodNameOf, resolveBoundRequest, methodNameFor, callEndpoint, createFetcherFromRegistry, createApi, createBilibiliConfig, bilibiliJudge, createBilibiliSigners, createAwemeConfig, AppCookieJar, DEFAULT_APP_VERSION, appVersionMetadata, appUserAgent, createAppDevice, completeAppUrl, registrationBody, objectOf$2, appHeaders, signOwnedRequest, registerDevice, acquireCookies, loadAppSnapshot, saveAppSnapshot, appSessionFileForModule, defaultFile, defaultAppSessionFile, resolveAppSessionFile, sessions, persisted, appGuestSessionFor, AppGuestSession, MULTIPLIER, MODULUS, CHARSET, DEFAULT_HREF, KNOWN_AC_SIGNATURE_PROFILE, hashAdd, hashXor, emit30, computeAcSignature, AC_SIGNATURE_HREF, TTL_MS$1, cache$2, ANONYMOUS_KEY, SESSION_COOKIE_NAMES, identityOf, hasSignaturePair, rememberDouyinAcNonce, applyDouyinAcNonce, withProtocol, parseDouyinSliderPage, WAF_CHALLENGE_COOKIE, MAX_PROBE, solveWafChallenge, acNonceFrom, solveDouyinAnticrawler, VERIFY_PAGE_ENTRY, VERIFY_API_HOST, textOf$1, challengeFrom, parseDouyinCaptcha, DOUYIN_WEB_TTWID_PAYLOAD, DEFAULT_TTWID_UA, testEnvGuard$1, ttwidDisabledByEnv, defaultPostTtwidRegister, pickTtwid, registerDouyinTtwid, cache$1, failedAt, inflight$1, TTWID_CACHE_TTL_MS, TTWID_FAIL_COOLDOWN_MS, CACHE_MAX_ENTRIES$1, ensureDouyinTtwid, DEFAULT_MINT_UA, testEnvGuard, mintDisabledByEnv, defaultGetHome, setCookieValue, mintDouyinVisitorCookie, mergeVisitorCookie, withFallbackTtwid, cache2, mintInflight, CACHE_MAX_ENTRIES, ensureDouyinVisitorCookie, createDouyinSigners, createKuaishouSigners, XIAOHONGSHU_DEFAULT_TIMEOUT, userAgentOf$2, createXiaohongshuConfig, createXiaohongshuSigners, V6_ALIGNED_BUS_EVENT_NAMES, SESSION_BUS_EVENT_NAMES, AMAGI_BUS_EVENT_NAMES, EventBus, createEventBus, createTransportEmitter, PLATFORM_RUNTIME, PLATFORM_CONFIGS, makeClientCtx, makeSessionHttp, createStaticFetcher, TypedEventEmitter, amagiEvents, emitLog, emitNetworkRetry, emitNetworkError, emitApiSuccess, emitApiError, emitLogDebug, BDMS_SDK_VERSION, PASSPORT_PAGE_ID, PASSPORT_DETECT_FLAGS, PASSPORT_BROWSER_INFO, aBogus2, createV6Success, createV6Error, RECOVERABLE_ERROR_CODES, DEFAULT_MAX_RETRIES, RETRY_DELAY_BASE, isRecoverableError, delay, createNetworkErrorResult, cleanUserAgent, fetchData, fetchResponse, isNetworkErrorResult, INTERNAL_PREFIX, isInternal, isDeletion, CookieJar$1, APP_KEY, PASSPORT_AID, LOGIN_HOST, WEB_HOST, JSSDK_VERSION, LITE_JSSDK_VERSION, LITE_AUTHN_VERSION, SDK_VERSIONS, ENV_VIEWPORT, sha256Hex, hmacSha256, hexToBytes, xor5Hex, randomHex, utcNoonTimestamp, serializeSorted, makeSignAndQs, makePNo, deriveKey, makeAidSign, makeAccountSdkSourceInfo, makeCommonParams, makeLiteParams, serializeQuery, CLIENT_DATA_COOKIE, CLIENT_WEB_DOMAIN_COOKIE, SERVER_DATA_COOKIE, SERVER_DATA_HEADER, KEY_ENTRY, TICKET_ENTRY, TS_SIGN_ENTRY, ECDH_ENTRY, GUARD_VERSION, ITERATION_VERSION, P256_SPKI_PREFIX, REQ_CONTENT, compactJson, readServerPublicKey, TicketGuard, PASSPORT_USER_AGENT, DEFAULT_TIMEOUT, MAX_REDIRECT_HOPS, CLIENT_HINTS, parseJson, deriveVerifyPortrait, DouyinPassportClient, ERROR_SECOND_VERIFY, ERROR_WRONG_CODE, ERROR_RATE_LIMITED, RISK_ERROR_CODES, ERROR_POLL_BUSY, BUSY_BACKOFF$1, MIN_INTERVAL, DEFAULT_INTERVAL, STD_KEYS, asString, asNumber, readErrorCode, readMessage, parseQrcode, parseVerifyWays, parseVerifyContext, parsePollResult, parseSendCodeResult, parseValidateCodeResult, rotl2, tj, ff2, gg2, IV, strToBytes, expand2, compress2, pad2, sm3, sm3Twice, sm3Hex, SMS_VERIFY_WAY, SMS_ACT_TYPE, SMS_CODE_WAY_PATTERN, isSmsCodeVerifyWay, resolveVerifyWay, buildVerifyBody, passport_exports, NEXT_URL$1, passportError, run, createStaticAwemeFetcher, douyinFetcher, createBoundDouyinFetcher, createDouyinFetcher, bilibiliPhaseOf, mergeSetCookie, bilibiliQrcodeStrategy, BILIBILI_CORRESPOND_PUBKEY, PUBLIC_KEY, COOKIE_INFO_URL, CORRESPOND_URL, COOKIE_REFRESH_URL, CONFIRM_REFRESH_URL, REFRESH_CSRF_RE, getBilibiliCorrespondPath, serializeForm, errorOf$2, pick$2, refreshBilibiliCredential, BilibiliAPI, bilibiliApiUrls, mixinKeyEncTab2, getMixinKey2, encWbi2, getWbiKeys, wbi_sign, qtparam2, createRoutes, createBilibiliRoutes, bilibiliUtils, defaultUserAgent2, douyinSign2, objectOf$1, appData, workHosts, decimalId, urlOf, officialHttps, extractDouyinWorkId, officialShortLink, shareUrls, resolveShortLink, yydsPrefix, parseDouyinYydsCommand, compileCommandPattern, matchDouyinShareCommands, parseDouyinArticleContent, resolveDouyinShareInput, FALLBACK_CODES, canFallback, matchedDetail, resolveDouyinWork, objectOf, textOf, coordinateOf, imageIndexOf, positionOf, extractDouyinTextStickers, signDouyinGuestChallenge, HOME_URL, TTL_MS, MAX_CACHE_ENTRIES, cacheFile, generation, cached2, inflight, diskLoaded, configureDouyinGuestCache, guestCookie, visitorIdOf, handshakeOf, credentialOf, validEntry, saveToDisk, getHome, mergeResponseCookies, doMint, mintDouyinGuestHandshake, mintDouyinGuestCookie, resolveDouyinCredential, createDouyinRoutes, douyinUtils, userAgentOf$1, CTX_BIZ_TRACE_ID, CTX_VERIFY_WAY, CTX_VERIFY, verifyOf, smsChallengeOf, douyinQrcodeStrategy, sendCode, NEXT_URL, BUSY_BACKOFF, LOGIN_ORIGIN, KUAISHOU_LOGIN_SID, START_PATH, SCAN_PATH, ACCEPT_PATH, CALLBACK_PATH, RESULT_OK, RESULT_EXPIRED, IDV_RESULT_MIN, IDV_RESULT_MAX, CAPTCHA_RESULTS, QRCODE_TTL_MS$1, POLL_INTERVAL_MS, CTX_DID, CTX_TOKEN, CTX_SIGNATURE, CTX_STAGE, CTX_COOKIE_KEY, strData$1, str, form, pick$1, resultOf, messageOf, errorOf$1, didOf, loginCookie, sendForm, isServerBusy, challengeFor, assembleCredential, kuaishouQrcodeStrategy, SIGN_INPUT_SKIP_KEYWORD2, KUAISHOU_ANONYMOUS_KWW_KEY2, KUAISHOU_ANONYMOUS_KWW_SUFFIX2, KUAISHOU_ANONYMOUS_KWW_ALPHABET2, kuaishouAnonymousKwwCache2, compareLexicographically2, toComparableEntry2, normalizePathname2, sortSearchParams2, resolveKuaishouHxfalconSignPath2, buildKuaishouHxfalconPayload2, buildKuaishouHxfalconSignInput2, extractCookieValue2, generateKuaishouAnonymousKwwSeed2, encryptKuaishouAnonymousKwwSeed2, deriveKuaishouAnonymousKww2, deriveKuaishouKww2, KUAISHOU_DEFAULT_CAT_VERSION2, KUAISHOU_DEFAULT_COUNT2, KUAISHOU_SECS_STACK_LIMIT2, pureRuntimeState, captureKuaishouEncodeStack2, deriveKuaishouSecsStackTail2, deriveKuaishouSecsState2, getKuaishouPureRuntimeState, kuaishouSign, createKuaishouRoutes, kuaishouUtils, EDITH_ORIGIN, CREATE_PATH, POLL_PATH, STATUS_PATH, QRCODE_TTL_MS, LOGIN_HEADERS, codeStatusToPhase, CTX_COOKIE, CTX_WEB_SSK, CTX_QR_ID, CTX_CODE, strData, userAgentOf, makeLoginSigner, sendSigned, detectStatusChallenge, toCaptchaChallenge, pick2, errorOf, xiaohongshuQrcodeStrategy, GUEST_HEADERS2, COOKIE_RANDOM_CHARS2, toCookieString2, updateCookiesFromResponse2, A1_BODY_LENGTH2, A1_CHECKSUM_LENGTH2, generateA1AndWebId2, crc322, generateWebsectiga2, encryptProfileData2, unwrapScriptingResponse2, createXiaohongshuGuestCookie, xiaohongshuSign, createXiaohongshuRoutes, xiaohongshuUtils, DEFAULT_MIN_INTERVAL_MS, TERMINAL_PHASES, sessionError, createLoginSession, GENERATED_REFERENCE_URL, mountOpenApiSpec, PROFILES, requestProfileOf, resolveDefaultSign, REQUEST_ROUTE, NOT_FORWARDED_KEYS, toRequestConfig, buildRequestSpec, makeRequestDef, toAxiosResponse, createAmagiAdapter, METHODS, DATA_METHODS, createRequestModule, createLegacyClient, requests, createClient, bilibiliFetcher, createBoundBilibiliFetcher, kuaishouFetcher, createBoundKuaishouFetcher, xiaohongshuFetcher, createBoundXiaohongshuFetcher, smartPositiveInteger, BilibiliVideoParamsSchema, BilibiliVideoDownloadParamsSchema, BilibiliCommentParamsSchema, BilibiliCommentReplyParamsSchema, BilibiliUserParamsSchema, BilibiliEmojiParamsSchema, BilibiliBangumiInfoParamsSchema, BilibiliBangumiStreamParamsSchema, BilibiliDynamicParamsSchema, BilibiliLiveParamsSchema, BilibiliValidationSchemas, DouyinWorkParamsSchema, DouyinCommentParamsSchema, DouyinHotWordsParamsSchema, DouyinSearchParamsSchema, DouyinCommentReplyParamsSchema, DouyinUserParamsSchema, DouyinUserListParamsSchema, DouyinValidationSchemas, KuaishouValidationSchemas, SearchSortType, SearchNoteType, SearchSortTypeValues, SearchNoteTypeValues, XiaohongshuValidationSchemas, extractBrowserVersion, buildQueryString, fp, GUEST_BASE, EMOJI_RESOURCE_URL, DouyinAPI, douyinApiUrls, createKuaishouLiveApiRequest, API, kuaishouApiUrls, createAmagiClient, tools, getVersion, VERSION4;
 var init_src_DkFuY81h = __esm({
   "node_modules/@ikenxuan/amagi/dist/src-DkFuY81h.mjs"() {
     init_rolldown_runtime_D7D4PA_g();
@@ -80941,17 +81343,17 @@ var init_src_DkFuY81h = __esm({
       bvToAv,
       emojiList: emojiList$4
     };
-    appRequest = (path6, params = {}, guestCookie2 = false) => {
+    appRequest = (path7, params = {}, guestCookie2 = false) => {
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(params)) if (value !== void 0) query.set(key, String(value));
       return {
         method: "GET",
-        url: "https://aweme.snssdk.com" + path6 + (query.size ? "?" + query.toString() : ""),
+        url: "https://aweme.snssdk.com" + path7 + (query.size ? "?" + query.toString() : ""),
         extra: { guestCookie: guestCookie2 }
       };
     };
-    anonymousAppRequest = (path6, params = {}) => ({
-      ...appRequest(path6, params),
+    anonymousAppRequest = (path7, params = {}) => ({
+      ...appRequest(path7, params),
       headers: {
         "User-Agent": DEFAULT_UA2,
         Accept: "application/json"
@@ -86496,7 +86898,7 @@ var init_src_DkFuY81h = __esm({
     };
     execute = async (def, input2, options) => {
       const now = options.now ?? Date.now;
-      const sleep = options.sleep ?? defaultSleep;
+      const sleep2 = options.sleep ?? defaultSleep;
       const tracer = options.trace ?? new TraceCollector();
       const startedAt = now();
       const debug = options.debug ?? false;
@@ -86644,7 +87046,7 @@ var init_src_DkFuY81h = __esm({
               ok: false,
               error: error62
             };
-            await sleep(backoffDelayMs(attempt));
+            await sleep2(backoffDelayMs(attempt));
           }
           return {
             ok: false,
@@ -86682,7 +87084,7 @@ var init_src_DkFuY81h = __esm({
               };
             }) : page;
           }, {
-            sleep,
+            sleep: sleep2,
             tolerate: def.partial === "tolerate"
           });
           if (!paged.ok) return failWith(paged.error);
@@ -87409,7 +87811,7 @@ var init_src_DkFuY81h = __esm({
       renameSync(temporary, file2);
     };
     appSessionFileForModule = (moduleUrl) => {
-      let directory = dirname(realpathSync(fileURLToPath(moduleUrl)));
+      let directory = dirname(realpathSync(fileURLToPath2(moduleUrl)));
       for (; ; ) {
         const manifest = join(directory, "package.json");
         if (existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).name === "@ikenxuan/amagi") return join(directory, "data", "douyin-app-session.json");
@@ -87440,7 +87842,7 @@ var init_src_DkFuY81h = __esm({
         session
       });
       if (!options.session) persisted.set(key, new WeakRef(session));
-      for (const [path6, value] of persisted) if (!value.deref()) persisted.delete(path6);
+      for (const [path7, value] of persisted) if (!value.deref()) persisted.delete(path7);
       return session;
     };
     AppGuestSession = class {
@@ -88858,7 +89260,7 @@ var init_src_DkFuY81h = __esm({
       * @param path 请求路径，不含 query
       * @param timestamp 秒级时间戳，默认取当前
       */
-      headers(path6, timestamp = Math.floor(Date.now() / 1e3)) {
+      headers(path7, timestamp = Math.floor(Date.now() / 1e3)) {
         const base = {
           "bd-ticket-guard-version": GUARD_VERSION,
           "bd-ticket-guard-iteration-version": ITERATION_VERSION,
@@ -88866,7 +89268,7 @@ var init_src_DkFuY81h = __esm({
         };
         const state = this.state;
         if (!state) return base;
-        const signed = `ticket=${state.ticket}&path=${path6}&timestamp=${timestamp}`;
+        const signed = `ticket=${state.ticket}&path=${path7}&timestamp=${timestamp}`;
         const clientData = compactJson({
           ts_sign: state.tsSign,
           req_content: REQ_CONTENT,
@@ -88976,7 +89378,7 @@ var init_src_DkFuY81h = __esm({
       * @param path 接口路径，如 `/passport/web/get_qrcode/`
       * @param params 业务参数，并入 query
       */
-      async request(path6, params = {}) {
+      async request(path7, params = {}) {
         const common = makeCommonParams(params);
         const { sign, qs } = makeSignAndQs(common, {});
         const query = {
@@ -88987,7 +89389,7 @@ var init_src_DkFuY81h = __esm({
         const msToken2 = this.cookies.get("msToken");
         if (msToken2) query.msToken = msToken2;
         const queryString = serializeQuery(query);
-        const url3 = `https://${LOGIN_HOST}${path6}?${queryString}&a_bogus=${encodeURIComponent(aBogus2(queryString, PASSPORT_USER_AGENT))}`;
+        const url3 = `https://${LOGIN_HOST}${path7}?${queryString}&a_bogus=${encodeURIComponent(aBogus2(queryString, PASSPORT_USER_AGENT))}`;
         return this.send({
           method: "GET",
           url: url3,
@@ -88995,11 +89397,11 @@ var init_src_DkFuY81h = __esm({
             Accept: "application/json, text/javascript",
             "Content-Type": "application/x-www-form-urlencoded",
             Referer: `https://${WEB_HOST}/`,
-            "x-tt-passport-aid-sign": makeAidSign(path6),
+            "x-tt-passport-aid-sign": makeAidSign(path7),
             "x-tt-passport-csrf-token": this.csrfToken,
             "x-tt-passport-verify-portrait": deriveVerifyPortrait(this.cookies),
             "x-tt-passport-trace-id": String(common.biz_trace_id),
-            ...this.ticketGuard.headers(path6),
+            ...this.ticketGuard.headers(path7),
             ...CLIENT_HINTS
           }
         });
@@ -89010,20 +89412,20 @@ var init_src_DkFuY81h = __esm({
       * @param params 业务参数，进 body
       * @param bizTraceId 业务追踪 ID，同一次验证流程内保持一致
       */
-      async liteRequest(path6, params, bizTraceId) {
+      async liteRequest(path7, params, bizTraceId) {
         return this.send({
           method: "POST",
-          url: `https://${WEB_HOST}${path6}?${serializeQuery(makeLiteParams(bizTraceId))}`,
+          url: `https://${WEB_HOST}${path7}?${serializeQuery(makeLiteParams(bizTraceId))}`,
           headers: {
             Accept: "application/json, text/javascript",
             "Content-Type": "application/x-www-form-urlencoded",
             Origin: `https://${WEB_HOST}`,
             Referer: `https://${WEB_HOST}/`,
-            "x-tt-passport-aid-sign": makeAidSign(path6),
+            "x-tt-passport-aid-sign": makeAidSign(path7),
             "x-tt-passport-csrf-token": this.csrfToken,
             "x-tt-passport-verify-portrait": deriveVerifyPortrait(this.cookies),
             "x-tt-passport-trace-id": bizTraceId,
-            ...this.ticketGuard.headers(path6),
+            ...this.ticketGuard.headers(path7),
             ...CLIENT_HINTS
           },
           data: serializeQuery(params)
@@ -89608,9 +90010,9 @@ JNrRuoEUXpabUzGB8QIDAQAB
       retryable: false,
       ...raw === void 0 ? {} : { raw }
     });
-    pick$2 = (body, ...path6) => {
+    pick$2 = (body, ...path7) => {
       let node2 = body;
-      for (const key of path6) {
+      for (const key of path7) {
         if (node2 === null || typeof node2 !== "object") return void 0;
         node2 = node2[key];
       }
@@ -90420,7 +90822,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
     inflight = /* @__PURE__ */ new Map();
     diskLoaded = /* @__PURE__ */ new Set();
     configureDouyinGuestCache = (filePath) => {
-      cacheFile = filePath ? path2.resolve(filePath) : null;
+      cacheFile = filePath ? path3.resolve(filePath) : null;
       generation++;
       cached2.clear();
       inflight.clear();
@@ -90459,16 +90861,16 @@ JNrRuoEUXpabUzGB8QIDAQAB
     saveToDisk = (file2, entry) => {
       const temporary = `${file2}.${process.pid}.${randomUUID2()}.tmp`;
       try {
-        fs2.mkdirSync(path2.dirname(file2), { recursive: true });
-        fs2.writeFileSync(temporary, JSON.stringify(entry), {
+        fs3.mkdirSync(path3.dirname(file2), { recursive: true });
+        fs3.writeFileSync(temporary, JSON.stringify(entry), {
           encoding: "utf8",
           mode: 384,
           flag: "wx"
         });
-        fs2.renameSync(temporary, file2);
+        fs3.renameSync(temporary, file2);
       } catch {
         try {
-          fs2.unlinkSync(temporary);
+          fs3.unlinkSync(temporary);
         } catch {
         }
       }
@@ -90518,7 +90920,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
       if (!options.force && file2 && !diskLoaded.has(key)) {
         diskLoaded.add(key);
         try {
-          const entry = JSON.parse(fs2.readFileSync(file2, "utf8"));
+          const entry = JSON.parse(fs3.readFileSync(file2, "utf8"));
           if (validEntry(entry, userAgent)) cached2.set(key, entry);
         } catch {
         }
@@ -90893,9 +91295,9 @@ JNrRuoEUXpabUzGB8QIDAQAB
     };
     str = (value) => typeof value === "string" ? value : "";
     form = (obj) => Object.entries(obj).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-    pick$1 = (body, ...path6) => {
+    pick$1 = (body, ...path7) => {
       let node2 = body;
-      for (const key of path6) {
+      for (const key of path7) {
         if (node2 === null || typeof node2 !== "object") return void 0;
         node2 = node2[key];
       }
@@ -90929,11 +91331,11 @@ JNrRuoEUXpabUzGB8QIDAQAB
       if (!userKeys.has("clientid")) extras.push("clientid=3");
       return extras.length === 0 ? base : `${base}; ${extras.join("; ")}`;
     };
-    sendForm = async (ctx, path6, body, cookie) => {
+    sendForm = async (ctx, path7, body, cookie) => {
       const headers = new AmagiHeaders().set("content-type", "application/x-www-form-urlencoded").set("origin", "https://www.kuaishou.com").set("referer", "https://www.kuaishou.com/").set("cookie", cookie);
       const spec = {
         method: "POST",
-        url: LOGIN_ORIGIN + path6,
+        url: LOGIN_ORIGIN + path7,
         headers: headers.toJSON(),
         body: form(body)
       };
@@ -91052,7 +91454,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         const stage = strData$1(ctx, CTX_STAGE) === "accept" ? "accept" : "scan";
         const cookie = loginCookie(did, ctx.cookie);
         const expired = ctx.qrcode !== void 0 && Date.now() >= ctx.qrcode.expiresAt;
-        const path6 = stage === "scan" ? SCAN_PATH : ACCEPT_PATH;
+        const path7 = stage === "scan" ? SCAN_PATH : ACCEPT_PATH;
         const body = stage === "scan" ? {
           qrLoginToken: token,
           qrLoginSignature: signature
@@ -91063,7 +91465,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         };
         let res;
         try {
-          res = await sendForm(ctx, path6, body, cookie);
+          res = await sendForm(ctx, path7, body, cookie);
         } catch (cause) {
           return {
             ok: false,
@@ -91543,9 +91945,9 @@ JNrRuoEUXpabUzGB8QIDAQAB
         ...risk.result === void 0 ? {} : { result: risk.result }
       }
     });
-    pick2 = (body, ...path6) => {
+    pick2 = (body, ...path7) => {
       let node2 = body;
-      for (const key of path6) {
+      for (const key of path7) {
         if (node2 === null || typeof node2 !== "object") return void 0;
         node2 = node2[key];
       }
@@ -91987,8 +92389,8 @@ JNrRuoEUXpabUzGB8QIDAQAB
       * @param params - 查询参数对象
       * @returns X-S签名
       */
-      static generateXSGet(path6, a1Cookie, clientType = "xhs-pc-web", params = {}) {
-        return this.client.signXsGet(path6, a1Cookie, clientType, params);
+      static generateXSGet(path7, a1Cookie, clientType = "xhs-pc-web", params = {}) {
+        return this.client.signXsGet(path7, a1Cookie, clientType, params);
       }
       /**
       * 生成POST请求的X-S签名
@@ -91998,8 +92400,8 @@ JNrRuoEUXpabUzGB8QIDAQAB
       * @param body - 请求体对象
       * @returns X-S签名
       */
-      static generateXSPost(path6, a1Cookie, clientType = "xhs-pc-web", body = {}) {
-        return this.client.signXsPost(path6, a1Cookie, clientType, body);
+      static generateXSPost(path7, a1Cookie, clientType = "xhs-pc-web", body = {}) {
+        return this.client.signXsPost(path7, a1Cookie, clientType, body);
       }
       /**
       * 生成X-S-Common参数
@@ -92061,7 +92463,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
     });
     createLoginSession = (strategy, options = {}) => {
       const now = options.now ?? Date.now;
-      const sleep = options.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
+      const sleep2 = options.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
       const bus = options.bus;
       let ctx = options.initialCtx ?? strategy.deserialize("");
       const initialState = options.started && ctx.qrcode ? {
@@ -92275,7 +92677,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
               error: error62
             };
           }
-          await sleep(Math.max(minIntervalMs, lastIntervalMs));
+          await sleep2(Math.max(minIntervalMs, lastIntervalMs));
         }
       };
       const serialize = () => strategy.serialize(ctx);
@@ -93987,9 +94389,9 @@ JNrRuoEUXpabUzGB8QIDAQAB
     getVersion = () => {
       return "7.0.0-beta.13";
     };
-    VERSION3 = getVersion();
+    VERSION4 = getVersion();
     Object.defineProperty(CreateAmagiApp, "version", {
-      value: VERSION3,
+      value: VERSION4,
       writable: false,
       enumerable: true,
       configurable: false
@@ -94009,6 +94411,102 @@ JNrRuoEUXpabUzGB8QIDAQAB
     CreateAmagiApp.createBoundDouyinFetcher = createBoundDouyinFetcher;
     CreateAmagiApp.createBoundKuaishouFetcher = createBoundKuaishouFetcher;
     CreateAmagiApp.createBoundXiaohongshuFetcher = createBoundXiaohongshuFetcher;
+  }
+});
+
+// node_modules/@ikenxuan/amagi/dist/default/index.mjs
+var init_default = __esm({
+  "node_modules/@ikenxuan/amagi/dist/default/index.mjs"() {
+    init_src_DkFuY81h();
+    init_signing_BZ6PXgxo();
+    init_he_CC_LO7_Y();
+  }
+});
+
+// src/client.mjs
+var client_exports = {};
+__export(client_exports, {
+  checkCookieLive: () => checkCookieLive,
+  makeAmagiClient: () => makeAmagiClient,
+  makeFetchers: () => makeFetchers,
+  requireFetcher: () => requireFetcher
+});
+function makeFetchers(cookies) {
+  const req = requestConfig();
+  const out = {};
+  for (const p of PLATFORMS) {
+    if (cookies[p]) out[p] = FACTORIES[p](cookies[p], req);
+  }
+  return out;
+}
+function requireFetcher(fetchers, platform) {
+  const f = fetchers[platform];
+  if (!f) {
+    const env = `HARVEST_${platform.toUpperCase()}_COOKIE`;
+    throw new HarvestError(
+      EXIT.AUTH,
+      `\u7F3A\u5C11 ${platform} cookie\uFF1A${nextActionFor(platform)}\uFF1B\u6216\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF ${env}\uFF1B\u6216\u5199\u8FDB ${configPath()} \u7684 "${platform}" \u5B57\u6BB5`
+    );
+  }
+  return f;
+}
+function makeAmagiClient(cookies = {}) {
+  return createAmagiClient({
+    cookies: { douyin: cookies.douyin || "", bilibili: cookies.bilibili || "", xiaohongshu: cookies.xiaohongshu || "" },
+    request: requestConfig()
+  });
+}
+async function checkCookieLive(platform, cookie) {
+  try {
+    if (platform === "bilibili") {
+      const fetcher = makeFetchers({ bilibili: cookie }).bilibili;
+      const r = await fetcher.fetchLoginStatus();
+      if (r?.success) {
+        if (r.data?.isLogin === true || r.data?.data?.isLogin === true) return { ok: true };
+        return { ok: false, kind: "auth", message: "B \u7AD9\u8D26\u53F7\u672A\u767B\u5F55\uFF08isLogin=false\uFF09" };
+      }
+      return { ok: false, kind: r?.error?.kind ?? "unknown", message: r?.error?.message ?? r?.message ?? "B \u7AD9\u767B\u5F55\u6001\u67E5\u8BE2\u5931\u8D25" };
+    }
+    if (platform === "douyin") {
+      const r = await checkDouyinLoginState(cookie, { requestConfig: requestConfig(), force: true });
+      if (r?.state === "login") return { ok: true };
+      if (r?.state === "unknown") return { ok: false, kind: "unknown", message: "\u65E0\u6CD5\u786E\u8BA4\u6296\u97F3\u767B\u5F55\u6001\uFF08\u63A2\u6D4B\u5931\u8D25\uFF09" };
+      if (r?.state === "expired") {
+        return { ok: false, kind: "auth", message: `\u6296\u97F3\u767B\u5F55\u6001\u5DF2\u8FC7\u671F${r.errorCode ? `\uFF08${r.errorCode}\uFF09` : ""}${r.description ? `: ${r.description}` : ""}` };
+      }
+      if (r?.state === "guest") return { ok: false, kind: "auth", message: "\u6296\u97F3\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" };
+      return { ok: false, kind: "auth", message: "\u6296\u97F3 cookie \u4E0D\u53EF\u7528" };
+    }
+    if (platform === "xiaohongshu") {
+      const client2 = makeAmagiClient({ xiaohongshu: cookie });
+      const res = await client2.xiaohongshu.request.get(XHS_ME_URL);
+      const body = res?.data;
+      const data2 = body?.data;
+      if (body?.success !== false && data2?.guest === false && (data2?.user_id || data2?.userId)) return { ok: true };
+      return { ok: false, kind: "auth", message: data2?.guest ? "\u5C0F\u7EA2\u4E66\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" : body?.msg || "\u5C0F\u7EA2\u4E66\u672A\u767B\u5F55" };
+    }
+    return { ok: false, kind: "unknown", message: `\u4E0D\u652F\u6301\u7684\u5E73\u53F0: ${platform}` };
+  } catch (err) {
+    const envelopeError = err?.response?.data?.error;
+    return {
+      ok: false,
+      kind: envelopeError?.kind ?? err?.kind ?? "",
+      message: envelopeError?.message ?? err?.message ?? String(err)
+    };
+  }
+}
+var FACTORIES, XHS_ME_URL;
+var init_client = __esm({
+  "src/client.mjs"() {
+    init_default();
+    init_config();
+    init_errors();
+    FACTORIES = {
+      douyin: createBoundDouyinFetcher,
+      bilibili: createBoundBilibiliFetcher,
+      xiaohongshu: createBoundXiaohongshuFetcher
+    };
+    XHS_ME_URL = "https://edith.xiaohongshu.com/api/sns/web/v2/user/me";
   }
 });
 
@@ -95553,10 +96051,10 @@ var require_segments = __commonJS({
       const segs = getSegmentsFromString(data2, Utils.isKanjiModeEnabled());
       const nodes = buildNodes(segs);
       const graph = buildGraph(nodes, version3);
-      const path6 = dijkstra.find_path(graph.map, "start", "end");
+      const path7 = dijkstra.find_path(graph.map, "start", "end");
       const optimizedSegs = [];
-      for (let i = 1; i < path6.length - 1; i++) {
-        optimizedSegs.push(graph.table[path6[i]].node);
+      for (let i = 1; i < path7.length - 1; i++) {
+        optimizedSegs.push(graph.table[path7[i]].node);
       }
       return exports.fromArray(mergeSegments(optimizedSegs));
     };
@@ -97992,7 +98490,7 @@ var require_utils5 = __commonJS({
 // node_modules/qrcode/lib/renderer/png.js
 var require_png2 = __commonJS({
   "node_modules/qrcode/lib/renderer/png.js"(exports) {
-    var fs7 = __require("fs");
+    var fs8 = __require("fs");
     var PNG = require_png().PNG;
     var Utils = require_utils5();
     exports.render = function render(qrData, options) {
@@ -98033,7 +98531,7 @@ var require_png2 = __commonJS({
       });
       png.pack();
     };
-    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+    exports.renderToFile = function renderToFile(path7, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
@@ -98044,7 +98542,7 @@ var require_png2 = __commonJS({
         called = true;
         cb.apply(null, args);
       };
-      const stream4 = fs7.createWriteStream(path6);
+      const stream4 = fs8.createWriteStream(path7);
       stream4.on("error", done);
       stream4.on("close", done);
       exports.renderToFileStream(stream4, qrData, options);
@@ -98106,14 +98604,14 @@ var require_utf82 = __commonJS({
       }
       return output2;
     };
-    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+    exports.renderToFile = function renderToFile(path7, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
       }
-      const fs7 = __require("fs");
+      const fs8 = __require("fs");
       const utf8 = exports.render(qrData, options);
-      fs7.writeFile(path6, utf8, cb);
+      fs8.writeFile(path7, utf8, cb);
     };
   }
 });
@@ -98234,7 +98732,7 @@ var require_svg_tag = __commonJS({
       return str2;
     }
     function qrToPath(data2, size, margin) {
-      let path6 = "";
+      let path7 = "";
       let moveBy = 0;
       let newRow = false;
       let lineLength = 0;
@@ -98245,19 +98743,19 @@ var require_svg_tag = __commonJS({
         if (data2[i]) {
           lineLength++;
           if (!(i > 0 && col > 0 && data2[i - 1])) {
-            path6 += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
+            path7 += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
             moveBy = 0;
             newRow = false;
           }
           if (!(col + 1 < size && data2[i + 1])) {
-            path6 += svgCmd("h", lineLength);
+            path7 += svgCmd("h", lineLength);
             lineLength = 0;
           }
         } else {
           moveBy++;
         }
       }
-      return path6;
+      return path7;
     }
     exports.render = function render(qrData, options, cb) {
       const opts = Utils.getOptions(options);
@@ -98265,10 +98763,10 @@ var require_svg_tag = __commonJS({
       const data2 = qrData.modules.data;
       const qrcodesize = size + opts.margin * 2;
       const bg = !opts.color.light.a ? "" : "<path " + getColorAttrib(opts.color.light, "fill") + ' d="M0 0h' + qrcodesize + "v" + qrcodesize + 'H0z"/>';
-      const path6 = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data2, size, opts.margin) + '"/>';
+      const path7 = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data2, size, opts.margin) + '"/>';
       const viewBox = 'viewBox="0 0 ' + qrcodesize + " " + qrcodesize + '"';
       const width = !opts.width ? "" : 'width="' + opts.width + '" height="' + opts.width + '" ';
-      const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path6 + "</svg>\n";
+      const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path7 + "</svg>\n";
       if (typeof cb === "function") {
         cb(null, svgTag);
       }
@@ -98282,15 +98780,15 @@ var require_svg = __commonJS({
   "node_modules/qrcode/lib/renderer/svg.js"(exports) {
     var svgTagRenderer = require_svg_tag();
     exports.render = svgTagRenderer.render;
-    exports.renderToFile = function renderToFile(path6, qrData, options, cb) {
+    exports.renderToFile = function renderToFile(path7, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
       }
-      const fs7 = __require("fs");
+      const fs8 = __require("fs");
       const svgTag = exports.render(qrData, options);
       const xmlStr = '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' + svgTag;
-      fs7.writeFile(path6, xmlStr, cb);
+      fs8.writeFile(path7, xmlStr, cb);
     };
   }
 });
@@ -98448,8 +98946,8 @@ var require_server = __commonJS({
         cb
       };
     }
-    function getTypeFromFilename(path6) {
-      return path6.slice((path6.lastIndexOf(".") - 1 >>> 0) + 2).toLowerCase();
+    function getTypeFromFilename(path7) {
+      return path7.slice((path7.lastIndexOf(".") - 1 >>> 0) + 2).toLowerCase();
     }
     function getRendererFromType(type2) {
       switch (type2) {
@@ -98513,17 +99011,17 @@ var require_server = __commonJS({
       const renderer = getRendererFromType(params.opts.type);
       return render(renderer.renderToBuffer, text, params);
     };
-    exports.toFile = function toFile(path6, text, opts, cb) {
-      if (typeof path6 !== "string" || !(typeof text === "string" || typeof text === "object")) {
+    exports.toFile = function toFile(path7, text, opts, cb) {
+      if (typeof path7 !== "string" || !(typeof text === "string" || typeof text === "object")) {
         throw new Error("Invalid argument");
       }
       if (arguments.length < 3 && !canPromise()) {
         throw new Error("Too few arguments provided");
       }
       const params = checkParams(text, opts, cb);
-      const type2 = params.opts.type || getTypeFromFilename(path6);
+      const type2 = params.opts.type || getTypeFromFilename(path7);
       const renderer = getRendererFromType(type2);
-      const renderToFile = renderer.renderToFile.bind(null, path6);
+      const renderToFile = renderer.renderToFile.bind(null, path7);
       return render(renderToFile, text, params);
     };
     exports.toFileStream = function toFileStream(stream4, text, opts) {
@@ -98545,1356 +99043,23 @@ var require_lib3 = __commonJS({
   }
 });
 
-// src/cli.mjs
-import fs6 from "node:fs";
-import readline2 from "node:readline/promises";
-
-// src/config.mjs
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-var PLATFORMS = ["douyin", "bilibili", "xiaohongshu"];
-var DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
-function expandHome(p) {
-  if (!p) return p;
-  if (p.startsWith("~")) return path.join(os.homedir(), p.slice(1));
-  return p;
-}
-function configPath() {
-  if (process.env.HARVEST_CONFIG) return expandHome(process.env.HARVEST_CONFIG);
-  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-  return path.join(base, "harvest", "cookies.json");
-}
-function loadCookies({ kkkConfig } = {}) {
-  const cookies = {};
-  const kkk = kkkConfig || process.env.HARVEST_KKK_CONFIG;
-  if (kkk) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(expandHome(kkk), "utf8"));
-      const src = raw?.amagi?.cookies ?? {};
-      for (const p of PLATFORMS) if (typeof src[p] === "string" && src[p]) cookies[p] = src[p];
-    } catch (err) {
-      throw new Error(`\u8BFB\u53D6 kkk \u914D\u7F6E\u5931\u8D25: ${err.message}`);
-    }
-  }
-  const file2 = configPath();
-  if (fs.existsSync(file2)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
-      for (const p of PLATFORMS) if (typeof raw[p] === "string" && raw[p]) cookies[p] = raw[p];
-    } catch (err) {
-      throw new Error(`\u89E3\u6790 ${file2} \u5931\u8D25: ${err.message}`);
-    }
-  }
-  for (const p of PLATFORMS) {
-    const env = process.env[`HARVEST_${p.toUpperCase()}_COOKIE`];
-    if (env) cookies[p] = env;
-  }
-  return cookies;
-}
-function requestConfig() {
-  const cfg2 = {
-    timeout: Number(process.env.HARVEST_TIMEOUT || 3e4),
-    headers: { "User-Agent": process.env.HARVEST_UA || DEFAULT_UA }
-  };
-  const proxy = process.env.HARVEST_PROXY;
-  if (proxy) {
-    const u = new URL(proxy);
-    cfg2.proxy = {
-      protocol: u.protocol.replace(":", ""),
-      host: u.hostname,
-      port: Number(u.port || (u.protocol === "https:" ? 443 : 80))
-    };
-  }
-  return cfg2;
-}
-function configDir() {
-  return path.dirname(configPath());
-}
-function ensureConfigDir() {
-  const dir = configDir();
-  fs.mkdirSync(dir, { recursive: true, mode: 448 });
-  if (process.platform !== "win32") {
-    try {
-      fs.chmodSync(dir, 448);
-    } catch {
-    }
-  }
-  return dir;
-}
-function nextActionFor(platform) {
-  return `\u626B\u7801\u767B\u5F55: harvest login ${platform}\uFF0C\u6216\u7C98\u8D34\u5BFC\u5165: harvest cookie set ${platform}\uFF08\u8BE6\u89C1 references/cookies.md\uFF09`;
-}
-var KEY_FIELD_RULES = {
-  douyin: { required: ["ttwid"], anyOf: [["sessionid", "sessionid_ss"]], recommended: ["msToken", "s_v_web_id", "__ac_nonce"] },
-  bilibili: { required: ["SESSDATA"], anyOf: [], recommended: ["bili_jct", "buvid3"] },
-  xiaohongshu: { required: ["web_session", "a1"], anyOf: [], recommended: ["webId", "id_token", "xsecappid"] }
-};
-function parseCookiePairs(cookie) {
-  const pairs = /* @__PURE__ */ new Map();
-  for (const part of String(cookie ?? "").split(";")) {
-    const i = part.indexOf("=");
-    if (i <= 0) continue;
-    const key = part.slice(0, i).trim();
-    if (key) pairs.set(key, part.slice(i + 1).trim());
-  }
-  return pairs;
-}
-function normalizeCookieInput(raw) {
-  let s = String(raw ?? "").trim();
-  s = s.replace(/^cookie\s*:\s*/i, "");
-  if (s.length >= 2 && (s.startsWith('"') && s.endsWith('"') || s.startsWith("'") && s.endsWith("'"))) {
-    s = s.slice(1, -1).trim();
-  }
-  return s.replace(/\s*\r?\n\s*/g, " ").replace(/\s*;\s*/g, "; ").replace(/\s{2,}/g, " ").trim().replace(/[;\s]+$/, "");
-}
-function validateCookieFields(platform, cookie) {
-  const rules = KEY_FIELD_RULES[platform];
-  if (!rules) return { hasRequired: true, missingRequired: [], missingRecommended: [], fieldCount: 0 };
-  const pairs = parseCookiePairs(cookie);
-  const has = (k) => k.endsWith("*") ? [...pairs.keys()].some((x) => x.startsWith(k.slice(0, -1))) : pairs.has(k);
-  const missingRequired = rules.required.filter((k) => !has(k));
-  for (const group of rules.anyOf) if (!group.some(has)) missingRequired.push(group.join("/"));
-  const missingRecommended = rules.recommended.filter((k) => !has(k));
-  return { hasRequired: missingRequired.length === 0, missingRequired, missingRecommended, fieldCount: pairs.size };
-}
-function readCookiesFileRaw() {
-  const file2 = configPath();
-  if (!fs.existsSync(file2)) return {};
-  try {
-    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
-    return raw && typeof raw === "object" ? raw : {};
-  } catch (err) {
-    throw new Error(`\u89E3\u6790 ${file2} \u5931\u8D25\uFF0C\u62D2\u7EDD\u8986\u76D6: ${err.message}\uFF08\u5148\u4FEE\u590D\u6216\u5220\u9664\u8BE5\u6587\u4EF6\uFF09`);
-  }
-}
-function writeCookies(partial2) {
-  ensureConfigDir();
-  const merged = { ...readCookiesFileRaw() };
-  for (const p of PLATFORMS) if (typeof partial2?.[p] === "string" && partial2[p]) merged[p] = partial2[p];
-  const file2 = configPath();
-  const tmp = `${file2}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}
-`, { mode: 384 });
-  fs.renameSync(tmp, file2);
-  if (process.platform !== "win32") {
-    try {
-      fs.chmodSync(file2, 384);
-    } catch {
-    }
-  }
-  return file2;
-}
-function loginPendingPath(platform) {
-  return path.join(configDir(), `.login-${platform}.json`);
-}
-function saveLoginPending(platform, data2) {
-  ensureConfigDir();
-  const file2 = loginPendingPath(platform);
-  fs.writeFileSync(file2, `${JSON.stringify(data2, null, 2)}
-`, { mode: 384 });
-  return file2;
-}
-function loadLoginPending(platform) {
-  const file2 = loginPendingPath(platform);
-  if (!fs.existsSync(file2)) return null;
-  try {
-    const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
-    return raw?.blob ? raw : null;
-  } catch {
-    return null;
-  }
-}
-function clearLoginPending(platform) {
-  const meta3 = loadLoginPending(platform);
-  fs.rmSync(loginPendingPath(platform), { force: true });
-  if (meta3?.pngPath) fs.rmSync(meta3.pngPath, { force: true });
-}
-function detectKkkConfig() {
-  const home = os.homedir();
-  const candidates = [
-    path.join(home, "karin", "@karinjs", "karin-plugin-kkk", "config", "config.json"),
-    path.join(home, "karin", "karin-plugin-kkk", "config", "config.json"),
-    path.join(home, ".config", "karin", "karin-plugin-kkk", "config.json")
-  ];
-  for (const file2 of candidates) {
-    try {
-      if (!fs.existsSync(file2)) continue;
-      const raw = JSON.parse(fs.readFileSync(file2, "utf8"));
-      const src = raw?.amagi?.cookies ?? {};
-      const platforms = PLATFORMS.filter((p) => typeof src[p] === "string" && src[p]);
-      if (platforms.length) return { path: file2, platforms };
-    } catch {
-    }
-  }
-  return null;
-}
-function configFileInfo() {
-  const file2 = configPath();
-  if (!fs.existsSync(file2)) return { path: file2, exists: false, mode: null };
-  const mode = (fs.statSync(file2).mode & 511).toString(8).padStart(3, "0");
-  return { path: file2, exists: true, mode };
-}
-
-// src/errors.mjs
-var EXIT = {
-  OK: 0,
-  ERROR: 1,
-  AUTH: 2,
-  RISK: 3,
-  UNSUPPORTED: 4,
-  DOWNLOAD: 5
-};
-var HarvestError = class extends Error {
-  constructor(exitCode, message) {
-    super(message);
-    this.name = "HarvestError";
-    this.exitCode = exitCode;
-  }
-};
-function failFrom(result, platform) {
-  const err = result?.error ?? {};
-  const kind = err.kind ?? "unknown";
-  const message = err.message || result?.message || `${platform} \u89E3\u6790\u5931\u8D25`;
-  const detail = err.code ? `${message} (${err.code})` : message;
-  switch (kind) {
-    case "auth":
-      return new HarvestError(EXIT.AUTH, `${platform} cookie \u5931\u6548\u6216\u672A\u767B\u5F55: ${detail}\uFF08\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
-    case "risk":
-    case "captcha":
-    case "forbidden":
-      return new HarvestError(EXIT.RISK, `${platform} \u89E6\u53D1\u98CE\u63A7\uFF0C\u9700\u8981\u4EBA\u5DE5\u9A8C\u8BC1\u540E\u66F4\u65B0 cookie: ${detail}\uFF08\u5148\u5728\u6D4F\u89C8\u5668\u91CC\u8FC7\u9A8C\u8BC1\u6216\u91CD\u65B0\u626B\u7801\u767B\u5F55\uFF0C\u4E0D\u8981\u53CD\u590D\u8BF7\u6C42\uFF1B\u7136\u540E\u91CD\u8BD5\u3002\u4E0B\u4E00\u6B65\uFF1A${nextActionFor(platform)}\uFF09`);
-    case "not_found":
-    case "unavailable":
-      return new HarvestError(EXIT.UNSUPPORTED, `${platform} \u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1: ${detail}`);
-    case "network":
-      return new HarvestError(EXIT.DOWNLOAD, `${platform} \u7F51\u7EDC\u9519\u8BEF: ${detail}`);
-    default:
-      return new HarvestError(EXIT.ERROR, `${platform} \u89E3\u6790\u5931\u8D25: ${detail}`);
-  }
-}
-
-// node_modules/@ikenxuan/amagi/dist/default/index.mjs
-init_src_DkFuY81h();
-init_signing_BZ6PXgxo();
-init_he_CC_LO7_Y();
-
-// src/client.mjs
-var FACTORIES = {
-  douyin: createBoundDouyinFetcher,
-  bilibili: createBoundBilibiliFetcher,
-  xiaohongshu: createBoundXiaohongshuFetcher
-};
-function makeFetchers(cookies) {
-  const req = requestConfig();
-  const out = {};
-  for (const p of PLATFORMS) {
-    if (cookies[p]) out[p] = FACTORIES[p](cookies[p], req);
-  }
-  return out;
-}
-function requireFetcher(fetchers, platform) {
-  const f = fetchers[platform];
-  if (!f) {
-    const env = `HARVEST_${platform.toUpperCase()}_COOKIE`;
-    throw new HarvestError(
-      EXIT.AUTH,
-      `\u7F3A\u5C11 ${platform} cookie\uFF1A${nextActionFor(platform)}\uFF1B\u6216\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF ${env}\uFF1B\u6216\u5199\u8FDB ${configPath()} \u7684 "${platform}" \u5B57\u6BB5`
-    );
-  }
-  return f;
-}
-function makeAmagiClient(cookies = {}) {
-  return createAmagiClient({
-    cookies: { douyin: cookies.douyin || "", bilibili: cookies.bilibili || "", xiaohongshu: cookies.xiaohongshu || "" },
-    request: requestConfig()
-  });
-}
-var XHS_ME_URL = "https://edith.xiaohongshu.com/api/sns/web/v2/user/me";
-async function checkCookieLive(platform, cookie) {
-  try {
-    if (platform === "bilibili") {
-      const fetcher = makeFetchers({ bilibili: cookie }).bilibili;
-      const r = await fetcher.fetchLoginStatus();
-      if (r?.success) {
-        if (r.data?.isLogin === true || r.data?.data?.isLogin === true) return { ok: true };
-        return { ok: false, kind: "auth", message: "B \u7AD9\u8D26\u53F7\u672A\u767B\u5F55\uFF08isLogin=false\uFF09" };
-      }
-      return { ok: false, kind: r?.error?.kind ?? "unknown", message: r?.error?.message ?? r?.message ?? "B \u7AD9\u767B\u5F55\u6001\u67E5\u8BE2\u5931\u8D25" };
-    }
-    if (platform === "douyin") {
-      const r = await checkDouyinLoginState(cookie, { requestConfig: requestConfig(), force: true });
-      if (r?.state === "login") return { ok: true };
-      if (r?.state === "unknown") return { ok: false, kind: "unknown", message: "\u65E0\u6CD5\u786E\u8BA4\u6296\u97F3\u767B\u5F55\u6001\uFF08\u63A2\u6D4B\u5931\u8D25\uFF09" };
-      if (r?.state === "expired") {
-        return { ok: false, kind: "auth", message: `\u6296\u97F3\u767B\u5F55\u6001\u5DF2\u8FC7\u671F${r.errorCode ? `\uFF08${r.errorCode}\uFF09` : ""}${r.description ? `: ${r.description}` : ""}` };
-      }
-      if (r?.state === "guest") return { ok: false, kind: "auth", message: "\u6296\u97F3\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" };
-      return { ok: false, kind: "auth", message: "\u6296\u97F3 cookie \u4E0D\u53EF\u7528" };
-    }
-    if (platform === "xiaohongshu") {
-      const client2 = makeAmagiClient({ xiaohongshu: cookie });
-      const res = await client2.xiaohongshu.request.get(XHS_ME_URL);
-      const body = res?.data;
-      const data2 = body?.data;
-      if (body?.success !== false && data2?.guest === false && (data2?.user_id || data2?.userId)) return { ok: true };
-      return { ok: false, kind: "auth", message: data2?.guest ? "\u5C0F\u7EA2\u4E66\u4E3A\u6E38\u5BA2\u6001\uFF0C\u672A\u767B\u5F55" : body?.msg || "\u5C0F\u7EA2\u4E66\u672A\u767B\u5F55" };
-    }
-    return { ok: false, kind: "unknown", message: `\u4E0D\u652F\u6301\u7684\u5E73\u53F0: ${platform}` };
-  } catch (err) {
-    const envelopeError = err?.response?.data?.error;
-    return {
-      ok: false,
-      kind: envelopeError?.kind ?? err?.kind ?? "",
-      message: envelopeError?.message ?? err?.message ?? String(err)
-    };
-  }
-}
-
-// src/core.mjs
-import fs4 from "node:fs";
-import path4 from "node:path";
-import { spawnSync } from "node:child_process";
-
-// src/url.mjs
-var SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com|t\.co)$/i;
-function extractUrl(text) {
-  if (!text) return null;
-  const m = String(text).match(/https?:\/\/[^\s"'<>]+/i);
-  if (!m) return null;
-  return m[0].replace(/[),.;，。]+$/u, "");
-}
-function parseLink(input2) {
-  const urlStr = /^https?:\/\//i.test(input2) ? input2 : extractUrl(input2);
-  if (!urlStr) {
-    const bv = String(input2).match(/\bBV[0-9A-Za-z]{10}\b/);
-    if (bv) return { platform: "bilibili", id: bv[0], bvid: bv[0] };
-    return null;
-  }
-  let u;
-  try {
-    u = new URL(urlStr);
-  } catch {
-    return null;
-  }
-  const host = u.hostname.toLowerCase();
-  const path6 = u.pathname;
-  if (/(^|\.)douyin(text)?\.com$|(^|\.)iesdouyin\.com$/.test(host)) {
-    const m = path6.match(/\/(?:video|note|slides|share\/video|share\/note|share\/slides)\/(\d+)/);
-    let id = m?.[1] ?? null;
-    const modalId = u.searchParams.get("modal_id");
-    if (!id && modalId && /^\d+$/.test(modalId)) id = modalId;
-    if (!id) return { platform: "douyin", shortUrl: u.href, id: null };
-    return { platform: "douyin", id, kind: path6.includes("note") ? "note" : path6.includes("slides") ? "slides" : "video" };
-  }
-  if (/bilibili\.com$|(^|\.)bilibili\.com$/.test(host)) {
-    const bv = path6.match(/BV[0-9A-Za-z]{10}/) || u.searchParams.get("bvid")?.match(/BV[0-9A-Za-z]{10}/);
-    if (bv) {
-      const bvid = Array.isArray(bv) ? bv[0] : bv;
-      const page = Number(u.searchParams.get("p") || 1);
-      return { platform: "bilibili", id: bvid, bvid, page: Number.isFinite(page) && page > 0 ? page : 1 };
-    }
-    const av = path6.match(/\/av(\d+)/) || u.searchParams.get("aid")?.match(/^(\d+)$/);
-    if (av) {
-      const aid = Array.isArray(av) ? av[1] : av;
-      const page = Number(u.searchParams.get("p") || 1);
-      return { platform: "bilibili", id: aid, aid: Number(aid), page: Number.isFinite(page) && page > 0 ? page : 1 };
-    }
-    const opus = path6.match(/\/opus\/(\d+)/);
-    if (opus) return { platform: "bilibili", id: opus[1], opusId: opus[1], kind: "opus" };
-    return null;
-  }
-  if (/xiaohongshu\.com$|(^|\.)xiaohongshu\.com$/.test(host)) {
-    const m = path6.match(/\/(?:explore|discovery\/item|note)\/([0-9a-fA-F]{24})/);
-    const id = m?.[1] ?? u.searchParams.get("noteId");
-    if (!id) return { platform: "xiaohongshu", shortUrl: u.href, id: null };
-    const xsecToken = u.searchParams.get("xsec_token") || void 0;
-    return { platform: "xiaohongshu", id, xsecToken };
-  }
-  if (/(^|\.)(x|twitter)\.com$/.test(host)) {
-    const m = path6.match(/\/status(?:es)?\/(\d+)/);
-    if (!m) return null;
-    return { platform: "x", id: m[1] };
-  }
-  return null;
-}
-function isShortLink(urlStr) {
-  try {
-    return SHORT_HOSTS.test(new URL(urlStr).hostname);
-  } catch {
-    return false;
-  }
-}
-async function expandShortLink(urlStr, maxHops = 6) {
-  let current = urlStr;
-  for (let i = 0; i < maxHops; i++) {
-    let res;
-    try {
-      res = await fetch(current, {
-        method: "GET",
-        redirect: "manual",
-        // 不带完整浏览器 UA：t.co 对桌面 Chrome UA 会返回 200 过渡页而不是 301
-        headers: { "User-Agent": "Mozilla/5.0" }
-      });
-    } catch {
-      return current;
-    }
-    const loc = res.headers.get("location");
-    if (res.status >= 300 && res.status < 400 && loc) {
-      current = new URL(loc, current).href;
-      continue;
-    }
-    let body = "";
-    try {
-      body = await res.text();
-    } catch {
-    }
-    const m = body.match(/https?:\/\/[^\s"'<>]+/);
-    if (m && /douyin|xiaohongshu|bilibili|bili2233|xhslink/i.test(m[0])) {
-      current = m[0];
-      continue;
-    }
-    break;
-  }
-  return current;
-}
-async function identify2(input2) {
-  const first = parseLink(input2);
-  if (first && first.id) return first;
-  const shortUrl2 = first?.shortUrl ?? extractUrl(input2);
-  if (!shortUrl2) throw new HarvestError(EXIT.UNSUPPORTED, "\u6CA1\u627E\u5230\u80FD\u8BC6\u522B\u7684\u94FE\u63A5\uFF08\u652F\u6301\u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66\uFF09");
-  if (!isShortLink(shortUrl2)) throw new HarvestError(EXIT.UNSUPPORTED, `\u4E0D\u652F\u6301\u7684\u94FE\u63A5: ${shortUrl2}`);
-  const finalUrl = await expandShortLink(shortUrl2);
-  const target = parseLink(finalUrl);
-  if (!target || !target.id) throw new HarvestError(EXIT.UNSUPPORTED, `\u77ED\u94FE\u5C55\u5F00\u540E\u4ECD\u65E0\u6CD5\u8BC6\u522B: ${finalUrl}`);
-  return target;
-}
-
-// src/download.mjs
-import fs3 from "node:fs";
-import path3 from "node:path";
-import { Readable as Readable2 } from "node:stream";
-import { pipeline } from "node:stream/promises";
-var REFERERS = {
-  douyin: "https://www.douyin.com/",
-  bilibili: "https://www.bilibili.com/",
-  xiaohongshu: "https://www.xiaohongshu.com/",
-  x: "https://x.com/"
-};
-function platformHeaders(platform) {
-  return {
-    "User-Agent": process.env.HARVEST_UA || DEFAULT_UA,
-    Referer: REFERERS[platform] ?? "",
-    Accept: "*/*"
-  };
-}
-var EXT_BY_MIME = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/heic": ".heic",
-  "video/mp4": ".mp4",
-  "audio/mp4": ".m4a",
-  "audio/mpeg": ".mp3"
-};
-function extFromUrl(url3) {
-  try {
-    const p = new URL(url3).pathname.toLowerCase();
-    const m = p.match(/\.(jpe?g|png|webp|heic|mp4|m4s|m4a|mp3|flv)$/);
-    if (m) return m[1] === "jpeg" ? ".jpg" : `.${m[1]}`;
-  } catch {
-  }
-  return "";
-}
-function extFromMime(mime) {
-  return EXT_BY_MIME[(mime || "").split(";")[0].trim().toLowerCase()] ?? "";
-}
-async function requestWithRetry(url3, { headers, timeoutMs = 6e4, retries = 3, method = "GET" }) {
-  let lastErr;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(url3, { headers, method, redirect: "follow", signal: ctrl.signal });
-      clearTimeout(timer);
-      if (res.ok) return res;
-      const err = new HarvestError(EXIT.DOWNLOAD, `HTTP ${res.status} ${res.statusText}`);
-      if (res.status < 500 && res.status !== 429) throw err;
-      lastErr = err;
-    } catch (err) {
-      clearTimeout(timer);
-      lastErr = err instanceof HarvestError ? err : new HarvestError(EXIT.DOWNLOAD, `\u8BF7\u6C42\u5931\u8D25: ${err.message}`);
-      if (err instanceof HarvestError && err.exitCode === EXIT.DOWNLOAD && /HTTP 4\d\d/.test(err.message) && !/429/.test(err.message)) {
-        throw err;
-      }
-    }
-    await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
-  }
-  throw lastErr ?? new HarvestError(EXIT.DOWNLOAD, "\u4E0B\u8F7D\u5931\u8D25");
-}
-async function downloadTo(destBaseOrPath, url3, { headers, timeoutMs, retries = 3, forceExt } = {}) {
-  const res = await requestWithRetry(url3, { headers, timeoutMs, retries });
-  const contentType = res.headers.get("content-type") || "";
-  let dest = destBaseOrPath;
-  if (forceExt !== false) {
-    const known = path3.extname(dest);
-    if (!known) dest += extFromUrl(url3) || extFromMime(contentType) || ".bin";
-  }
-  fs3.mkdirSync(path3.dirname(dest), { recursive: true });
-  const tmp = `${dest}.part`;
-  await pipeline(Readable2.fromWeb(res.body), fs3.createWriteStream(tmp));
-  fs3.renameSync(tmp, dest);
-  const bytes = fs3.statSync(dest).size;
-  return { path: dest, bytes, contentType };
-}
-async function downloadFirst(dest, urls, opts = {}) {
-  let lastErr;
-  for (const u of urls.filter(Boolean)) {
-    try {
-      return await downloadTo(dest, u, opts);
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  throw lastErr ?? new HarvestError(EXIT.DOWNLOAD, "\u6CA1\u6709\u53EF\u7528\u7684\u4E0B\u8F7D\u5730\u5740");
-}
-async function probeSize(url3, { headers } = {}) {
-  const tries = [
-    { method: "HEAD", headers },
-    { method: "GET", headers: { ...headers, Range: "bytes=0-0" } }
-  ];
-  for (const t of tries) {
-    try {
-      const res = await requestWithRetry(url3, { ...t, retries: 1, timeoutMs: 2e4 });
-      let len = Number(res.headers.get("content-length") || 0);
-      const range = res.headers.get("content-range");
-      if (range) {
-        const total = Number(range.split("/").pop());
-        if (Number.isFinite(total) && total > 0) len = total;
-      }
-      if (!res.bodyUsed) await res.body?.cancel?.().catch?.(() => {
-      });
-      if (len > 0) return { bytes: len, contentType: res.headers.get("content-type") || null };
-    } catch {
-    }
-  }
-  return { bytes: null, contentType: null };
-}
-
-// src/platforms/douyin.mjs
-var douyin_exports = {};
-__export(douyin_exports, {
-  commentImages: () => commentImages,
-  fetchComments: () => fetchComments,
-  normalizeComments: () => normalizeComments,
-  normalizeWork: () => normalizeWork,
-  probe: () => probe
-});
-var VIDEO_TYPES = /* @__PURE__ */ new Set([0, 4, 55, 61]);
-function commentImages(comment) {
-  const urls = [];
-  for (const img of comment?.image_list ?? []) {
-    const u = img?.origin_url?.url_list?.[0] ?? img?.url_list?.[0];
-    if (u) urls.push(u);
-  }
-  const sticker = comment?.sticker?.animate_url?.url_list?.[0] ?? comment?.sticker?.static_url?.url_list?.[0];
-  if (sticker) urls.push(sticker);
-  return urls;
-}
-function normalizeComments(rawComments) {
-  const raw = [...rawComments ?? []];
-  raw.sort((a, b) => (b.digg_count ?? 0) - (a.digg_count ?? 0));
-  const ai = raw.findIndex((c) => c.label_type === 1);
-  if (ai > 0) raw.unshift(...raw.splice(ai, 1));
-  return raw.map((c, i) => ({
-    index: i,
-    cid: c.cid,
-    author: c.user?.nickname ?? "",
-    text: c.text ?? "",
-    likes: c.digg_count ?? 0,
-    ip: c.ip_label ?? null,
-    images: commentImages(c)
-  }));
-}
-function normalizeWork(a) {
-  if (!a) throw new HarvestError(EXIT.UNSUPPORTED, "\u6296\u97F3\u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
-  const awemeType = a.aweme_type;
-  const isArticle = awemeType === 163;
-  const isVideo = VIDEO_TYPES.has(awemeType);
-  const hasImages = Array.isArray(a.images) && a.images.length > 0;
-  const type2 = isArticle ? "article" : isVideo ? "video" : hasImages ? a.is_slides ? "slides" : "gallery" : "unknown";
-  const images = hasImages ? a.images.map((im, index) => {
-    const url3 = im.url_list?.[2] ?? im.url_list?.[1] ?? im.url_list?.[0] ?? null;
-    if (im.clip_type === 4 || im.clip_type === 5) {
-      return {
-        index,
-        kind: "live",
-        url: im.url_list?.[0] ?? url3,
-        liveVideo: im.video?.play_addr_h264?.url_list?.[0] ?? im.video?.play_addr?.url_list?.[0] ?? null
-      };
-    }
-    return { index, kind: "image", url: url3, liveVideo: null };
-  }) : [];
-  const videoUrlList = a.video?.play_addr?.url_list ?? [];
-  const video = isVideo && videoUrlList.length ? {
-    url: videoUrlList[0],
-    backupUrls: videoUrlList.slice(1),
-    size: a.video.play_addr.data_size ?? null,
-    width: a.video.width ?? null,
-    height: a.video.height ?? null,
-    // 抖音接口给的是毫秒；统一成秒（文档/schema 的 duration 单位是秒）
-    duration: a.video.duration != null ? Math.round(a.video.duration) / 1e3 : null
-  } : null;
-  const music = a.music?.play_url?.url_list?.[0] ?? null;
-  return {
-    platform: "douyin",
-    type: type2,
-    id: a.aweme_id,
-    title: a.desc ?? "",
-    author: { name: a.author?.nickname ?? "", id: a.author?.uid ?? a.author?.sec_uid ?? null },
-    stats: {
-      like: a.statistics?.digg_count ?? 0,
-      comment: a.statistics?.comment_count ?? 0,
-      share: a.statistics?.share_count ?? 0,
-      collect: a.statistics?.collect_count ?? 0
-    },
-    video,
-    images,
-    music,
-    comments: null
-  };
-}
-async function probe(fetcher, target, opts = {}) {
-  const r = await fetcher.parseWork({ aweme_id: target.id });
-  if (!r.success) throw failFrom(r, "douyin");
-  const data2 = normalizeWork(r.data?.aweme_detail);
-  if (opts.comments > 0) {
-    data2.comments = await fetchComments(fetcher, target.id, opts);
-  }
-  return data2;
-}
-async function fetchComments(fetcher, awemeId, opts = {}) {
-  const cr = await fetcher.fetchWorkComments({ aweme_id: awemeId, number: opts.comments ?? 20 });
-  if (!cr.success) throw failFrom(cr, "douyin");
-  const list = normalizeComments(cr.data?.comments ?? []);
-  if (opts.replies > 0) {
-    for (const c of list) {
-      try {
-        const rr = await fetcher.fetchCommentReplies({
-          aweme_id: awemeId,
-          comment_id: c.cid,
-          number: opts.replies
-        });
-        if (rr.success) {
-          c.replies = (rr.data?.comments ?? []).map((rc) => ({
-            cid: rc.cid,
-            author: rc.user?.nickname ?? "",
-            text: rc.text ?? "",
-            likes: rc.digg_count ?? 0,
-            images: commentImages(rc)
-          }));
-        }
-      } catch {
-      }
-    }
-  }
-  return list;
-}
-
-// src/platforms/bilibili.mjs
-var bilibili_exports = {};
-__export(bilibili_exports, {
-  QUALITY_LABELS: () => QUALITY_LABELS,
-  fetchComments: () => fetchComments2,
-  normalizeOpus: () => normalizeOpus,
-  normalizeVideo: () => normalizeVideo,
-  opusArticlePics: () => opusArticlePics,
-  pickStream: () => pickStream,
-  probe: () => probe2
-});
-var QUALITY_LABELS = {
-  16: "360p",
-  32: "480p",
-  64: "720p",
-  80: "1080p",
-  112: "1080p+",
-  116: "1080p60",
-  120: "4k"
-};
-var QUALITY_IDS = { "360p": 16, "480p": 32, "720p": 64, "1080p": 80, "1080p+": 112, "1080p60": 116, "4k": 120 };
-function pickStream(sd, quality = "720p") {
-  const cap = QUALITY_IDS[quality] ?? 64;
-  const videos = [...sd?.dash?.video ?? []];
-  let picked = null;
-  if (videos.length) {
-    const allowed = videos.filter((v) => v.id <= cap);
-    const pool = allowed.length ? allowed : videos;
-    const byQuality = Math.max(...pool.map((v) => v.id));
-    const sameQ = pool.filter((v) => v.id === byQuality);
-    const prefer = [7, 12, 13];
-    picked = prefer.map((c) => sameQ.find((v) => v.codecid === c)).find(Boolean) ?? sameQ[0];
-  }
-  const audios = [...sd?.dash?.audio ?? []].sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0));
-  const audio = audios[0] ?? null;
-  if (picked) {
-    return {
-      url: picked.baseUrl ?? picked.base_url ?? picked.baseURL,
-      backupUrls: picked.backupUrl ?? picked.backup_url ?? [],
-      width: picked.width ?? null,
-      height: picked.height ?? null,
-      bandwidth: picked.bandwidth ?? null,
-      codec: picked.codecid ?? null,
-      quality: { id: picked.id, label: QUALITY_LABELS[picked.id] ?? String(picked.id) },
-      audio: audio ? {
-        url: audio.baseUrl ?? audio.base_url,
-        backupUrls: audio.backupUrl ?? audio.backup_url ?? [],
-        bandwidth: audio.bandwidth ?? null
-      } : null,
-      merge: Boolean(audio)
-    };
-  }
-  const durl = sd?.durl?.[0];
-  if (durl?.url) {
-    return {
-      url: durl.url,
-      backupUrls: (sd.durl ?? []).slice(1).map((d) => d.url),
-      width: null,
-      height: null,
-      bandwidth: null,
-      codec: null,
-      quality: { id: sd.quality ?? null, label: QUALITY_LABELS[sd.quality] ?? sd.format ?? null },
-      audio: null,
-      merge: false
-    };
-  }
-  throw new HarvestError(EXIT.ERROR, "B\u7AD9\u6CA1\u6709\u8FD4\u56DE\u53EF\u7528\u7684\u89C6\u9891\u6D41");
-}
-function normalizeVideo(vd, page, stream4) {
-  return {
-    platform: "bilibili",
-    type: "video",
-    id: vd.bvid,
-    title: vd.title ?? "",
-    author: { name: vd.owner?.name ?? "", id: vd.owner?.mid != null ? String(vd.owner.mid) : null },
-    stats: {
-      like: vd.stat?.like ?? 0,
-      comment: vd.stat?.reply ?? 0,
-      share: vd.stat?.share ?? 0,
-      collect: vd.stat?.favorite ?? 0
-    },
-    video: {
-      url: stream4.url,
-      backupUrls: stream4.backupUrls,
-      width: stream4.width,
-      height: stream4.height,
-      duration: page?.duration ?? vd.duration ?? null,
-      quality: stream4.quality,
-      codec: stream4.codec,
-      audio: stream4.audio,
-      merge: stream4.merge
-    },
-    pages: (vd.pages ?? []).map((p) => ({
-      page: p.page,
-      cid: p.cid,
-      title: p.part ?? "",
-      duration: p.duration ?? null
-    })),
-    page: page?.page ?? 1,
-    images: [],
-    comments: null
-  };
-}
-function normalizeOpus(item) {
-  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9 opus \u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
-  const major = item.modules?.module_dynamic?.major ?? {};
-  const opus = major.opus;
-  if (!opus) {
-    throw new HarvestError(EXIT.UNSUPPORTED, `B\u7AD9 opus \u6682\u4E0D\u652F\u6301\u8BE5\u5F62\u6001\uFF08major.type=${major.type ?? "unknown"}\uFF09\uFF0C\u76EE\u524D\u53EA\u652F\u6301\u56FE\u6587 opus`);
-  }
-  const author = item.modules?.module_author ?? {};
-  const stat = item.modules?.module_stat ?? {};
-  const images = (opus.pics ?? []).filter((p) => p?.url).map((p, index) => ({
-    index,
-    kind: p.live_url ? "live" : "image",
-    url: p.url,
-    liveVideo: p.live_url || null
-  }));
-  return {
-    platform: "bilibili",
-    type: "opus",
-    id: String(item.id_str ?? ""),
-    title: (opus.title ?? "").trim() || String(opus.summary?.text ?? "").trim().split("\n")[0].slice(0, 80),
-    author: { name: author.name ?? "", id: author.mid != null ? String(author.mid) : null },
-    stats: {
-      like: stat.like?.count ?? 0,
-      comment: stat.comment?.count ?? 0,
-      share: stat.forward?.count ?? 0,
-      collect: stat.favorite?.count ?? 0
-    },
-    video: null,
-    images,
-    comments: null
-  };
-}
-async function probe2(fetcher, target, opts = {}) {
-  if (target.opusId) return probeOpus(fetcher, target, opts);
-  let bvid = target.bvid;
-  if (!bvid && target.aid) {
-    const conv = await fetcher.convertAvToBv({ aid: target.aid });
-    if (!conv.success) throw failFrom(conv, "bilibili");
-    bvid = conv.data?.bvid ?? conv.data?.data?.bvid ?? String(conv.data);
-  }
-  const info = await fetcher.fetchVideoInfo({ bvid });
-  if (!info.success) throw failFrom(info, "bilibili");
-  const vd = info.data?.data ?? info.data;
-  if (!vd?.bvid) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9\u4F5C\u54C1\u4E0D\u5B58\u5728");
-  const wanted = opts.page ?? target.page ?? 1;
-  const page = (vd.pages ?? []).find((p) => p.page === wanted) ?? vd.pages?.[0];
-  if (!page) throw new HarvestError(EXIT.ERROR, "B\u7AD9\u6CA1\u6709\u5206P\u4FE1\u606F");
-  const sr = await fetcher.fetchVideoStreamUrl({ avid: vd.aid, cid: page.cid });
-  if (!sr.success) throw failFrom(sr, "bilibili");
-  const sd = sr.data?.data ?? sr.data;
-  const stream4 = pickStream(sd, opts.quality ?? "720p");
-  const data2 = normalizeVideo(vd, page, stream4);
-  if (opts.comments > 0) {
-    data2.comments = await fetchComments2(fetcher, String(vd.aid), opts);
-  }
-  return data2;
-}
-function opusArticlePics(article) {
-  const paras = article?.opus?.content?.paragraphs ?? [];
-  const pics = [];
-  for (const para of paras) {
-    for (const pic of para?.pic?.pics ?? []) if (pic?.url) pics.push(pic);
-  }
-  return pics;
-}
-async function probeOpus(fetcher, target, opts = {}) {
-  const r = await fetcher.fetchDynamicDetail({ dynamic_id: String(target.opusId) });
-  if (!r.success) throw failFrom(r, "bilibili");
-  const d = r.data?.data ?? r.data;
-  const item = d?.item;
-  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9\u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
-  const data2 = normalizeOpus(item);
-  if (!data2.id) data2.id = String(target.opusId);
-  if (item.type === "DYNAMIC_TYPE_ARTICLE" && item.basic?.rid_str != null) {
-    try {
-      const ar = await fetcher.fetchArticleContent({ id: String(item.basic.rid_str) });
-      if (ar.success) {
-        const article = ar.data?.data ?? ar.data;
-        for (const pic of opusArticlePics(article)) {
-          const url3 = String(pic.url).replace(/^http:\/\//i, "https://");
-          if (data2.images.some((im) => im.url === url3)) continue;
-          data2.images.push({
-            index: data2.images.length,
-            kind: pic.live_url ? "live" : "image",
-            url: url3,
-            liveVideo: pic.live_url || null
-          });
-        }
-      }
-    } catch {
-    }
-  }
-  if (!data2.images.length) throw new HarvestError(EXIT.UNSUPPORTED, "\u8FD9\u6761 B\u7AD9 opus \u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u56FE\u7247\uFF08\u7EAF\u6587\u5B57\u52A8\u6001\u6682\u4E0D\u652F\u6301\uFF09");
-  if (opts.comments > 0) {
-    const basic = item.basic ?? {};
-    const oid = String(basic.comment_id_str ?? item.id_str ?? target.opusId);
-    const commentType = Number(basic.comment_type ?? 17);
-    data2.comments = await fetchComments2(fetcher, oid, { ...opts, commentType });
-  }
-  return data2;
-}
-async function fetchComments2(fetcher, oid, opts = {}) {
-  const r = await fetcher.fetchComments({ oid, type: opts.commentType ?? 1, number: opts.comments ?? 20 });
-  if (!r.success) throw failFrom(r, "bilibili");
-  const raw = r.data?.data?.replies ?? r.data?.replies ?? [];
-  return raw.map((c, i) => ({
-    index: i,
-    cid: String(c.rpid ?? c.rpid_str ?? ""),
-    author: c.member?.uname ?? "",
-    text: c.content?.message ?? "",
-    likes: c.like ?? 0,
-    images: (c.content?.pictures ?? []).map((p) => p.img_src).filter(Boolean)
-  }));
-}
-
-// src/platforms/xiaohongshu.mjs
-var xiaohongshu_exports = {};
-__export(xiaohongshu_exports, {
-  fetchComments: () => fetchComments3,
-  normalizeCard: () => normalizeCard,
-  pickXhsVideo: () => pickXhsVideo,
-  probe: () => probe3
-});
-function imageUrl(img) {
-  return img?.url_default ?? img?.info_list?.find((i) => i.image_scene === "WB_DFT")?.url ?? img?.info_list?.[0]?.url ?? img?.url_pre ?? null;
-}
-function pickXhsVideo(card) {
-  const stream4 = card?.video?.media?.stream;
-  if (!stream4) return null;
-  const all3 = Object.values(stream4).flat().filter((s) => s && s.master_url);
-  if (!all3.length) return null;
-  all3.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
-  const best = all3[0];
-  return {
-    url: best.master_url,
-    backupUrls: best.backup_urls ?? [],
-    width: best.width ?? null,
-    height: best.height ?? null,
-    duration: Math.round((best.duration ?? 0) / 1e3) || null,
-    size: best.size ?? null,
-    codec: best.video_codec ?? null
-  };
-}
-function normalizeCard(card) {
-  if (!card) throw new HarvestError(EXIT.UNSUPPORTED, "\u5C0F\u7EA2\u4E66\u7B14\u8BB0\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
-  const video = pickXhsVideo(card);
-  const images = (card.image_list ?? []).map((im, index) => ({
-    index,
-    kind: im.live_photo ? "live" : "image",
-    url: imageUrl(im),
-    liveVideo: im.live_photo ? im.stream?.h264?.[0]?.master_url ?? im.stream?.h265?.[0]?.master_url ?? null : null
-  }));
-  return {
-    platform: "xiaohongshu",
-    type: video ? "video" : "gallery",
-    id: card.note_id,
-    title: card.title || card.desc || "",
-    author: { name: card.user?.nickname ?? "", id: card.user?.user_id ?? null },
-    stats: {
-      like: Number(card.interact_info?.liked_count ?? 0) || 0,
-      comment: Number(card.interact_info?.comment_count ?? 0) || 0,
-      share: Number(card.interact_info?.share_count ?? 0) || 0,
-      collect: Number(card.interact_info?.collected_count ?? 0) || 0
-    },
-    video,
-    images,
-    comments: null
-  };
-}
-async function probe3(fetcher, target, opts = {}) {
-  if (!target.xsecToken) {
-    throw new HarvestError(
-      EXIT.UNSUPPORTED,
-      "\u5C0F\u7EA2\u4E66\u94FE\u63A5\u7F3A\u5C11 xsec_token\uFF08\u4ECE App \u5206\u4EAB\u51FA\u6765\u7684\u94FE\u63A5\u901A\u5E38\u5E26\uFF1B\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CC /explore/<id> \u540E\u9762 ?xsec_token=... \u8FD9\u4E00\u6BB5\u8981\u4FDD\u7559\uFF09"
-    );
-  }
-  const r = await fetcher.fetchNoteDetail({ note_id: target.id, xsec_token: target.xsecToken });
-  if (!r.success) throw failFrom(r, "xiaohongshu");
-  const items = r.data?.data?.items ?? r.data?.items ?? [];
-  const card = items?.[0]?.note_card ?? r.data?.data;
-  const data2 = normalizeCard(card);
-  if (opts.comments > 0) data2.comments = await fetchComments3(fetcher, target, opts);
-  return data2;
-}
-async function fetchComments3(fetcher, target, opts = {}) {
-  const r = await fetcher.fetchNoteComments({
-    note_id: target.id,
-    xsec_token: target.xsecToken,
-    number: opts.comments ?? 20
-  });
-  if (!r.success) throw failFrom(r, "xiaohongshu");
-  const raw = r.data?.data?.comments ?? r.data?.comments ?? [];
-  return raw.map((c, i) => ({
-    index: i,
-    cid: c.id ?? "",
-    author: c.user_info?.nickname ?? "",
-    text: c.content ?? "",
-    likes: Number(c.like_count ?? 0) || 0,
-    images: (c.pictures ?? []).map(imageUrl).filter(Boolean)
-  }));
-}
-
-// src/platforms/x.mjs
-var x_exports = {};
-__export(x_exports, {
-  fetchComments: () => fetchComments4,
-  needsCookie: () => needsCookie,
-  normalizeFx: () => normalizeFx,
-  normalizeSyndication: () => normalizeSyndication,
-  probe: () => probe4
-});
-var SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result";
-var FXTWITTER = "https://api.fxtwitter.com/status";
-var needsCookie = false;
-function tokenFor(id) {
-  return ((Number(id) / 1e15 * Math.PI) ** 0.5 * 1e15).toFixed(0);
-}
-function resolutionFromUrl(url3) {
-  const m = String(url3).match(/\/(\d{2,5})x(\d{2,5})\//);
-  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
-}
-function pickMp4(variants) {
-  const mp4s = (variants ?? []).filter((v) => /mp4/i.test(v.type ?? v.container ?? v.content_type ?? "") && (v.src ?? v.url));
-  if (!mp4s.length) return [];
-  const scored = mp4s.map((v) => {
-    const url3 = v.src ?? v.url;
-    const res = resolutionFromUrl(url3);
-    const area = res ? res.width * res.height : Number(v.bitrate ?? 0);
-    return { url: url3, area: area || Number(v.bitrate ?? 0), res };
-  }).sort((a, b) => b.area - a.area);
-  return scored;
-}
-function normalizeSyndicationVideo(m) {
-  if (!m) return null;
-  const ranked = pickMp4(m.variants ?? m.video_info?.variants);
-  if (!ranked.length) return null;
-  const best = ranked[0];
-  const res = best.res ?? resolutionFromUrl(best.url);
-  const info = m.original_info ?? {};
-  const durationMs = m.durationMs ?? m.video_info?.duration_millis;
-  return {
-    url: best.url,
-    backupUrls: ranked.slice(1).map((x) => x.url),
-    width: m.width ?? info.width ?? res?.width ?? null,
-    height: m.height ?? info.height ?? res?.height ?? null,
-    duration: durationMs > 0 ? Math.round(durationMs / 100) / 10 : null,
-    gif: m.type === "animated_gif" || m.contentType === "gif" || m.content_type === "video/gif",
-    poster: m.poster ?? m.media_url_https ?? null
-  };
-}
-function normalizeSyndicationPhoto(p, index) {
-  const raw = p.media_url_https ?? p.url ?? null;
-  const info = p.original_info ?? {};
-  return {
-    index,
-    kind: "image",
-    url: raw ? raw.includes("?") ? raw : `${raw}?name=orig` : null,
-    liveVideo: null,
-    width: p.width ?? info.width ?? null,
-    height: p.height ?? info.height ?? null
-  };
-}
-function normalizeSyndication(d) {
-  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
-  const details = Array.isArray(d.mediaDetails) ? d.mediaDetails : [];
-  let videos = details.filter((m) => m.type === "animated_gif" || m.type === "video").map(normalizeSyndicationVideo).filter(Boolean);
-  let images = details.filter((m) => m.type === "photo").map(normalizeSyndicationPhoto);
-  if (!videos.length && d.video) {
-    const video2 = normalizeSyndicationVideo(d.video);
-    if (video2) videos = [video2];
-  }
-  if (!images.length) images = (d.photos ?? []).map(normalizeSyndicationPhoto);
-  images = images.map((p, index) => ({ ...p, index }));
-  const video = videos[0] ?? null;
-  return {
-    platform: "x",
-    type: video ? "video" : images.length ? "gallery" : "unknown",
-    id: d.id_str,
-    title: String(d.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
-    author: { name: d.user?.name ?? "", id: d.user?.screen_name ?? null },
-    stats: {
-      like: d.favorite_count ?? 0,
-      comment: d.conversation_count ?? 0,
-      share: 0,
-      collect: 0
-    },
-    video,
-    videos,
-    images,
-    comments: null
-  };
-}
-function normalizeFx(f) {
-  const t = f?.tweet;
-  if (!t || !t.id) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
-  const media = t.media?.all ?? [];
-  const vids = media.filter((m) => m.type === "video" || m.type === "gif");
-  const videos = vids.map((v) => {
-    const ranked = pickMp4(v.formats ?? v.variants);
-    const url3 = ranked[0]?.url ?? v.url;
-    if (!url3) return null;
-    const res = ranked[0]?.res;
-    return {
-      url: url3,
-      backupUrls: ranked.slice(1).map((x) => x.url),
-      width: v.width ?? res?.width ?? null,
-      height: v.height ?? res?.height ?? null,
-      duration: v.duration ? Math.round(v.duration * 10) / 10 : null,
-      gif: v.type === "gif",
-      poster: v.thumbnail_url ?? null
-    };
-  }).filter(Boolean);
-  const video = videos[0] ?? null;
-  const images = media.filter((m) => m.type === "photo").map((m, index) => ({
-    index,
-    kind: "image",
-    url: m.url,
-    liveVideo: null,
-    width: m.width ?? null,
-    height: m.height ?? null
-  }));
-  return {
-    platform: "x",
-    type: video ? "video" : images.length ? "gallery" : "unknown",
-    id: t.id,
-    title: String(t.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
-    author: { name: t.author?.name ?? "", id: t.author?.screen_name ?? null },
-    stats: {
-      like: t.likes ?? 0,
-      comment: t.replies ?? 0,
-      share: t.retweets ?? 0,
-      collect: t.bookmarks ?? 0
-    },
-    video,
-    videos,
-    images,
-    comments: null
-  };
-}
-async function fetchSyndication(id) {
-  const url3 = `${SYNDICATION}?id=${id}&lang=en&token=${tokenFor(id)}`;
-  const res = await fetch(url3, { headers: { "User-Agent": DEFAULT_UA, Accept: "application/json" } });
-  if (!res.ok) {
-    const err = new HarvestError(res.status === 401 || res.status === 403 ? EXIT.AUTH : EXIT.UNSUPPORTED, `syndication HTTP ${res.status}`);
-    throw err;
-  }
-  const text = await res.text();
-  if (!text || text === "{}" || text === "null") throw new HarvestError(EXIT.UNSUPPORTED, "syndication \u8FD4\u56DE\u7A7A");
-  return JSON.parse(text);
-}
-async function fetchFx(id) {
-  const res = await fetch(`${FXTWITTER}/${id}`, { headers: { "User-Agent": DEFAULT_UA, Accept: "application/json" } });
-  if (!res.ok) {
-    throw new HarvestError([401, 403].includes(res.status) ? EXIT.AUTH : EXIT.UNSUPPORTED, `fxtwitter HTTP ${res.status}`);
-  }
-  const data2 = await res.json();
-  if (data2?.code && data2.code !== 200) throw new HarvestError(EXIT.UNSUPPORTED, `fxtwitter: ${data2.message ?? data2.code}`);
-  return data2;
-}
-async function probe4(_fetcher, target, _opts = {}) {
-  let firstErr = null;
-  try {
-    return normalizeSyndication(await fetchSyndication(target.id));
-  } catch (err) {
-    firstErr = err;
-  }
-  try {
-    return normalizeFx(await fetchFx(target.id));
-  } catch (err) {
-    const code = firstErr?.exitCode === EXIT.AUTH && err.exitCode === EXIT.AUTH ? EXIT.AUTH : EXIT.UNSUPPORTED;
-    throw new HarvestError(
-      code,
-      code === EXIT.AUTH ? `\u8FD9\u6761\u63A8\u6587\u9700\u8981\u767B\u5F55\u624D\u80FD\u770B\uFF08\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301 X cookie\uFF09: ${firstErr.message}` : `X \u63A8\u6587\u89E3\u6790\u5931\u8D25\uFF1A${firstErr?.message ?? ""} / ${err.message}`
-    );
-  }
-}
-async function fetchComments4() {
-  return [];
-}
-
-// src/core.mjs
-var ADAPTERS = { douyin: douyin_exports, bilibili: bilibili_exports, xiaohongshu: xiaohongshu_exports, x: x_exports };
-var pad3 = (n) => String(n + 1).padStart(2, "0");
-function getFfmpeg() {
-  const r = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" });
-  return r.status === 0;
-}
-function mergeVideoAudio(videoPath, audioPath, outPath) {
-  if (!getFfmpeg()) return false;
-  const r = spawnSync(
-    "ffmpeg",
-    ["-y", "-loglevel", "error", "-i", videoPath, "-i", audioPath, "-c", "copy", "-shortest", outPath],
-    { stdio: "ignore" }
-  );
-  return r.status === 0 && fs4.existsSync(outPath);
-}
-function convertToGif(videoPath, outPath) {
-  if (!getFfmpeg()) return false;
-  const vf = "fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse";
-  const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-i", videoPath, "-vf", vf, "-loop", "0", outPath], {
-    stdio: "ignore"
-  });
-  return r.status === 0 && fs4.existsSync(outPath);
-}
-async function probe5(input2, opts = {}, cookies = {}) {
-  const target = await identify2(input2);
-  const adapter2 = ADAPTERS[target.platform];
-  let data2;
-  if (adapter2?.needsCookie === false) {
-    data2 = await adapter2.probe(null, target, opts);
-  } else {
-    const fetchers = makeFetchers(cookies);
-    const fetcher = requireFetcher(fetchers, target.platform);
-    data2 = await adapter2.probe(fetcher, target, opts);
-  }
-  return { target, data: data2 };
-}
-async function fetch2(input2, opts = {}, cookies = {}) {
-  const probeOpts = {
-    comments: opts.commentImages || opts.commentIndex != null ? Math.max(opts.comments ?? 20, 20) : 0,
-    replies: opts.replies ?? 0,
-    page: opts.page,
-    quality: opts.quality
-  };
-  const { data: data2 } = await probe5(input2, probeOpts, cookies);
-  const platform = data2.platform;
-  const headers = platformHeaders(platform);
-  const mediaHeaders = platform === "bilibili" ? { ...headers, Range: "bytes=0-" } : headers;
-  const dir = path4.resolve(opts.out || "out", `${platform}_${data2.id}`);
-  const files = [];
-  const want = { video: true, images: true, comments: Boolean(opts.commentImages || opts.commentIndex != null) };
-  if (opts.imagesOnly) want.video = false;
-  if (opts.videoOnly) {
-    want.images = false;
-  }
-  const indexFilter = (list, spec) => {
-    if (spec == null || spec === "") return list;
-    const set2 = new Set(String(spec).split(",").map((s) => Number(s.trim())).filter(Number.isFinite));
-    return list.filter((x) => set2.has(x.index));
-  };
-  if (!opts.dryRun) fs4.mkdirSync(dir, { recursive: true });
-  const videos = (Array.isArray(data2.videos) && data2.videos.length ? data2.videos : data2.video ? [data2.video] : []).filter((v) => v?.url);
-  const multiVideo = videos.length > 1;
-  for (let i = 0; want.video && i < videos.length; i++) {
-    const item = videos[i];
-    const index = multiVideo ? i : 0;
-    const isGif = Boolean(item.gif);
-    const stem = multiVideo ? `${isGif ? "gif" : "video"}_${pad3(i)}` : "video";
-    const base = path4.join(dir, stem);
-    if (opts.dryRun) {
-      const s = await probeSize(item.url, { headers });
-      files.push({ kind: isGif ? "gif" : "video", index, path: null, bytes: s.bytes, url: item.url });
-      continue;
-    }
-    const v = await downloadFirst(base, [item.url, ...item.backupUrls ?? []], { headers: mediaHeaders });
-    const res = { kind: "video", index, path: v.path, bytes: v.bytes };
-    let videoPath = v.path;
-    if (isGif && opts.gif !== false) {
-      const gifPath = path4.join(dir, `${stem}.gif`);
-      if (convertToGif(videoPath, gifPath)) {
-        fs4.rmSync(videoPath, { force: true });
-        res.kind = "gif";
-        res.path = gifPath;
-        res.bytes = fs4.statSync(gifPath).size;
-        res.converted = true;
-        videoPath = gifPath;
-      } else {
-        res.gif = false;
-        process.stderr.write("\u63D0\u793A: \u6CA1\u6709 ffmpeg\uFF0C\u4FDD\u7559 mp4 \u539F\u6837\uFF08\u672A\u8F6C GIF\uFF09\n");
-      }
-    }
-    if (item.audio?.url) {
-      const a = await downloadFirst(path4.join(dir, multiVideo ? `audio_${pad3(i)}` : "audio"), [item.audio.url, ...item.audio.backupUrls ?? []], { headers: mediaHeaders });
-      const merged = path4.join(dir, multiVideo ? `${stem}.mp4` : "video.mp4");
-      if (mergeVideoAudio(videoPath, a.path, merged)) {
-        if (path4.resolve(videoPath) !== path4.resolve(merged)) fs4.rmSync(videoPath, { force: true });
-        fs4.rmSync(a.path, { force: true });
-        res.kind = "video";
-        res.path = merged;
-        res.bytes = fs4.statSync(merged).size;
-        res.merged = true;
-        delete res.converted;
-        videoPath = merged;
-      } else {
-        res.merged = false;
-        res.audioPath = a.path;
-        files.push({ kind: "audio", index, path: a.path, bytes: a.bytes });
-      }
-    }
-    files.push(res);
-  }
-  if (want.images && data2.images.length) {
-    for (const img of indexFilter(data2.images, opts.imageIndex)) {
-      if (!img.url) continue;
-      const base = path4.join(dir, `image_${pad3(img.index)}`);
-      if (opts.dryRun) {
-        const s = await probeSize(img.url, { headers });
-        files.push({ kind: img.kind, index: img.index, path: null, bytes: s.bytes, url: img.url });
-        continue;
-      }
-      const d = await downloadFirst(base, [img.url], { headers });
-      files.push({ kind: img.kind, index: img.index, path: d.path, bytes: d.bytes });
-      if (img.liveVideo && opts.livePhoto) {
-        const lv = await downloadFirst(path4.join(dir, `live_${pad3(img.index)}`), [img.liveVideo], { headers });
-        files.push({ kind: "liveVideo", index: img.index, path: lv.path, bytes: lv.bytes });
-      }
-    }
-  }
-  if (want.comments && Array.isArray(data2.comments)) {
-    let comments2 = data2.comments;
-    if (opts.commentIndex != null) comments2 = comments2.filter((c) => c.index === Number(opts.commentIndex));
-    for (const c of comments2) {
-      let imgs = c.images.map((u, i) => ({ i, u }));
-      if (opts.commentImageIndex != null) imgs = imgs.filter((x) => x.i === Number(opts.commentImageIndex));
-      for (const { i, u } of imgs) {
-        const base = path4.join(dir, `comment_${pad3(c.index)}_${pad3(i)}`);
-        if (opts.dryRun) {
-          const s = await probeSize(u, { headers });
-          files.push({ kind: "comment", comment: c.index, index: i, path: null, bytes: s.bytes, url: u });
-          continue;
-        }
-        const d = await downloadTo(base, u, { headers });
-        files.push({ kind: "comment", comment: c.index, index: i, path: d.path, bytes: d.bytes });
-      }
-    }
-  }
-  if (!files.length) {
-    throw new HarvestError(EXIT.ERROR, "\u6CA1\u6709\u5339\u914D\u5230\u53EF\u4E0B\u8F7D\u7684\u5185\u5BB9\uFF08\u68C0\u67E5 --images-only / --video-only / --comment-index\uFF09");
-  }
-  return { probe: data2, dir, files };
-}
-
 // src/login.mjs
-var import_qrcode = __toESM(require_lib3(), 1);
-import fs5 from "node:fs";
+var login_exports = {};
+__export(login_exports, {
+  PLATFORM_LABEL: () => PLATFORM_LABEL,
+  answerLogin: () => answerLogin,
+  cookieSet: () => cookieSet,
+  finalizeLogin: () => finalizeLogin,
+  pollLogin: () => pollLogin,
+  sendSmsCode: () => sendSmsCode,
+  startLogin: () => startLogin,
+  watchLogin: () => watchLogin
+});
+import fs4 from "node:fs";
 import os2 from "node:os";
-import path5 from "node:path";
+import path4 from "node:path";
 import { spawn } from "node:child_process";
 import readline from "node:readline/promises";
-
-// src/out.mjs
-function printJson(obj) {
-  process.stdout.write(`${JSON.stringify(obj, null, 2)}
-`);
-}
-function log(msg) {
-  process.stderr.write(`${msg}
-`);
-}
-function humanProbe(data2) {
-  const lines = [];
-  lines.push(`[${data2.platform}] ${data2.type} ${data2.id}`);
-  lines.push(`\u6807\u9898: ${data2.title || "(\u65E0)"}`);
-  lines.push(`\u4F5C\u8005: ${data2.author?.name || "(\u672A\u77E5)"}`);
-  if (data2.stats) {
-    lines.push(`\u6570\u636E: \u8D5E ${data2.stats.like} \u8BC4 ${data2.stats.comment} \u8F6C ${data2.stats.share} \u85CF ${data2.stats.collect}`);
-  }
-  if (data2.videos?.length > 1) {
-    const kinds = data2.videos.map((v, index) => `${index}:${v.gif ? "gif" : "video"}`).join(" ");
-    lines.push(`\u89C6\u9891(${data2.videos.length}): ${kinds}`);
-  } else if (data2.video) {
-    lines.push(`\u89C6\u9891: ${data2.video.width ?? "?"}x${data2.video.height ?? "?"} ${data2.video.duration ? `${data2.video.duration}s` : ""} ${data2.video.quality?.label ?? ""}`.trim());
-  }
-  if (data2.images?.length) {
-    const kinds = data2.images.map((i) => `${i.index}:${i.kind}`).join(" ");
-    lines.push(`\u56FE\u7247(${data2.images.length}): ${kinds}`);
-  }
-  if (data2.pages?.length > 1) {
-    lines.push(`\u5206P: ${data2.pages.length} \u4E2A\uFF08\u5F53\u524D\u7B2C ${data2.page} P\uFF09`);
-  }
-  if (data2.comments) {
-    lines.push(`\u8BC4\u8BBA: ${data2.comments.length} \u6761`);
-    for (const c of data2.comments.slice(0, 10)) {
-      const imgs = c.images?.length ? ` [\u56FEx${c.images.length}]` : "";
-      lines.push(`  #${c.index} \u8D5E${c.likes} ${c.author}: ${String(c.text).replace(/\s+/g, " ").slice(0, 50)}${imgs}`);
-    }
-  }
-  return lines.join("\n");
-}
-function humanFetch(result) {
-  const lines = [`[${result.probe.platform}] ${result.probe.title || result.probe.id}`];
-  lines.push(`\u76EE\u5F55: ${result.dir}`);
-  for (const f of result.files) {
-    const label = f.kind === "comment" ? `comment#${f.comment}.${f.index}` : `${f.kind}#${f.index}`;
-    lines.push(`  ${label}  ${f.bytes ?? "?"}B  ${f.path ?? "(dry-run)"}`);
-  }
-  return lines.join("\n");
-}
-
-// src/login.mjs
-var PLATFORM_LABEL = { douyin: "\u6296\u97F3", bilibili: "B\u7AD9", xiaohongshu: "\u5C0F\u7EA2\u4E66" };
 function assertPlatform(platform, cmd) {
   if (!PLATFORMS.includes(platform)) {
     throw new HarvestError(EXIT.ERROR, `\u4E0D\u652F\u6301\u7684\u5E73\u53F0: ${platform ?? "(\u7F3A\u5931)"}\uFF08\u53EF\u9009 ${PLATFORMS.join(" / ")}\uFF0C\u7528\u6CD5: harvest ${cmd} <platform>\uFF09`);
@@ -99902,9 +99067,9 @@ function assertPlatform(platform, cmd) {
 }
 async function renderQr(platform, content) {
   const terminalQr = await import_qrcode.default.toString(content, { type: "terminal", small: true });
-  const pngPath = path5.join(os2.tmpdir(), `harvest-qr-${platform}-${process.pid}.png`);
+  const pngPath = path4.join(os2.tmpdir(), `harvest-qr-${platform}-${process.pid}.png`);
   const png = await import_qrcode.default.toBuffer(content, { type: "png", width: 480, margin: 2 });
-  fs5.writeFileSync(pngPath, png);
+  fs4.writeFileSync(pngPath, png);
   return { terminalQr, pngPath };
 }
 function openFile(file2) {
@@ -100397,7 +99562,7 @@ async function watchLogin(platform, flags = {}, deps = {}) {
   } finally {
     rl.close();
     process.removeListener("SIGINT", onSigint);
-    if (pngPath) fs5.rmSync(pngPath, { force: true });
+    if (pngPath) fs4.rmSync(pngPath, { force: true });
     clearLoginPending(platform);
   }
 }
@@ -100445,14 +99610,1366 @@ async function cookieSet(platform, rawCookie, flags = {}) {
     }
   };
 }
+var import_qrcode, PLATFORM_LABEL;
+var init_login = __esm({
+  "src/login.mjs"() {
+    import_qrcode = __toESM(require_lib3(), 1);
+    init_client();
+    init_config();
+    init_errors();
+    init_out();
+    PLATFORM_LABEL = { douyin: "\u6296\u97F3", bilibili: "B\u7AD9", xiaohongshu: "\u5C0F\u7EA2\u4E66" };
+  }
+});
+
+// src/url.mjs
+function extractUrl(text) {
+  if (!text) return null;
+  const m = String(text).match(/https?:\/\/[^\s"'<>]+/i);
+  if (!m) return null;
+  return m[0].replace(/[),.;，。]+$/u, "");
+}
+function parseLink(input2) {
+  const urlStr = /^https?:\/\//i.test(input2) ? input2 : extractUrl(input2);
+  if (!urlStr) {
+    const bv = String(input2).match(/\bBV[0-9A-Za-z]{10}\b/);
+    if (bv) return { platform: "bilibili", id: bv[0], bvid: bv[0] };
+    return null;
+  }
+  let u;
+  try {
+    u = new URL(urlStr);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  const path7 = u.pathname;
+  if (/(^|\.)douyin(text)?\.com$|(^|\.)iesdouyin\.com$/.test(host)) {
+    const m = path7.match(/\/(?:video|note|slides|share\/video|share\/note|share\/slides)\/(\d+)/);
+    let id = m?.[1] ?? null;
+    const modalId = u.searchParams.get("modal_id");
+    if (!id && modalId && /^\d+$/.test(modalId)) id = modalId;
+    if (!id) return { platform: "douyin", shortUrl: u.href, id: null };
+    return { platform: "douyin", id, kind: path7.includes("note") ? "note" : path7.includes("slides") ? "slides" : "video" };
+  }
+  if (/bilibili\.com$|(^|\.)bilibili\.com$/.test(host)) {
+    const bv = path7.match(/BV[0-9A-Za-z]{10}/) || u.searchParams.get("bvid")?.match(/BV[0-9A-Za-z]{10}/);
+    if (bv) {
+      const bvid = Array.isArray(bv) ? bv[0] : bv;
+      const page = Number(u.searchParams.get("p") || 1);
+      return { platform: "bilibili", id: bvid, bvid, page: Number.isFinite(page) && page > 0 ? page : 1 };
+    }
+    const av = path7.match(/\/av(\d+)/) || u.searchParams.get("aid")?.match(/^(\d+)$/);
+    if (av) {
+      const aid = Array.isArray(av) ? av[1] : av;
+      const page = Number(u.searchParams.get("p") || 1);
+      return { platform: "bilibili", id: aid, aid: Number(aid), page: Number.isFinite(page) && page > 0 ? page : 1 };
+    }
+    const opus = path7.match(/\/opus\/(\d+)/);
+    if (opus) return { platform: "bilibili", id: opus[1], opusId: opus[1], kind: "opus" };
+    return null;
+  }
+  if (/xiaohongshu\.com$|(^|\.)xiaohongshu\.com$/.test(host)) {
+    const m = path7.match(/\/(?:explore|discovery\/item|note)\/([0-9a-fA-F]{24})/);
+    const id = m?.[1] ?? u.searchParams.get("noteId");
+    if (!id) return { platform: "xiaohongshu", shortUrl: u.href, id: null };
+    const xsecToken = u.searchParams.get("xsec_token") || void 0;
+    return { platform: "xiaohongshu", id, xsecToken };
+  }
+  if (/(^|\.)(x|twitter)\.com$/.test(host)) {
+    const m = path7.match(/\/status(?:es)?\/(\d+)/);
+    if (!m) return null;
+    return { platform: "x", id: m[1] };
+  }
+  return null;
+}
+function isShortLink(urlStr) {
+  try {
+    return SHORT_HOSTS.test(new URL(urlStr).hostname);
+  } catch {
+    return false;
+  }
+}
+async function expandShortLink(urlStr, maxHops = 6) {
+  let current = urlStr;
+  for (let i = 0; i < maxHops; i++) {
+    let res;
+    try {
+      res = await proxyFetch(current, {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(2e4),
+        // 不带完整浏览器 UA：t.co 对桌面 Chrome UA 会返回 200 过渡页而不是 301
+        headers: { "User-Agent": "Mozilla/5.0" }
+      });
+    } catch {
+      return current;
+    }
+    const loc = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = new URL(loc, current).href;
+      continue;
+    }
+    let body = "";
+    try {
+      body = await res.text();
+    } catch {
+    }
+    const m = body.match(/https?:\/\/[^\s"'<>]+/);
+    if (m && /douyin|xiaohongshu|bilibili|bili2233|xhslink/i.test(m[0])) {
+      current = m[0];
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+async function identify2(input2) {
+  const first = parseLink(input2);
+  if (first && first.id) return first;
+  const shortUrl2 = first?.shortUrl ?? extractUrl(input2);
+  if (!shortUrl2) throw new HarvestError(EXIT.UNSUPPORTED, "\u6CA1\u627E\u5230\u80FD\u8BC6\u522B\u7684\u94FE\u63A5\uFF08\u652F\u6301\u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66 / X\uFF09");
+  if (!isShortLink(shortUrl2)) throw new HarvestError(EXIT.UNSUPPORTED, `\u4E0D\u652F\u6301\u7684\u94FE\u63A5: ${shortUrl2}`);
+  const finalUrl = await expandShortLink(shortUrl2);
+  const target = parseLink(finalUrl);
+  if (!target || !target.id) throw new HarvestError(EXIT.UNSUPPORTED, `\u77ED\u94FE\u5C55\u5F00\u540E\u4ECD\u65E0\u6CD5\u8BC6\u522B: ${finalUrl}`);
+  return target;
+}
+var SHORT_HOSTS;
+var init_url = __esm({
+  "src/url.mjs"() {
+    init_errors();
+    init_proxy();
+    SHORT_HOSTS = /^(v\.douyin\.com|b23\.tv|bili2233\.cn|xhslink\.com|xhslink\.cn|www\.xhslink\.com|t\.co)$/i;
+  }
+});
+
+// src/download.mjs
+import fs5 from "node:fs";
+import path5 from "node:path";
+function platformHeaders(platform) {
+  return {
+    "User-Agent": process.env.HARVEST_UA || DEFAULT_UA,
+    Referer: REFERERS[platform] ?? "",
+    Accept: "*/*"
+  };
+}
+function extFromUrl(url3) {
+  try {
+    const p = new URL(url3).pathname.toLowerCase();
+    const m = p.match(/\.(jpe?g|png|webp|gif|heic|mp4|m4s|m4a|mp3|flv)$/);
+    if (m) return m[1] === "jpeg" ? ".jpg" : `.${m[1]}`;
+  } catch {
+  }
+  return "";
+}
+function extFromMime(mime) {
+  return EXT_BY_MIME[(mime || "").split(";")[0].trim().toLowerCase()] ?? "";
+}
+function retryDelayMs(attempt, retryAfterHeader) {
+  if (retryAfterHeader) {
+    const secs = Number(retryAfterHeader);
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1e3, 6e4);
+    const at = Date.parse(retryAfterHeader);
+    if (Number.isFinite(at)) return Math.min(Math.max(at - Date.now(), 0), 6e4);
+  }
+  const base = Math.min(500 * 2 ** attempt, 15e3);
+  return base + Math.floor(Math.random() * 250);
+}
+function isRetryableStatus2(status) {
+  return status === 429 || status >= 500;
+}
+async function requestOnce(url3, { headers, timeoutMs = 6e4, method = "GET", fetchImpl = proxyFetch }) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url3, { headers, method, redirect: "follow", signal: ctrl.signal });
+  } catch (err) {
+    if (err?.name === "AbortError") throw new HarvestError(EXIT.DOWNLOAD, `\u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09: ${url3}`);
+    throw new HarvestError(EXIT.DOWNLOAD, `\u8BF7\u6C42\u5931\u8D25: ${err.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function requestWithRetry(url3, { headers, timeoutMs = 6e4, retries = 3, method = "GET", fetchImpl }) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    let retryAfter = null;
+    try {
+      const res = await requestOnce(url3, { headers, timeoutMs, method, fetchImpl });
+      if (res.ok || res.status === 206) return res;
+      retryAfter = res.headers.get("retry-after");
+      await res.body?.cancel?.().catch?.(() => {
+      });
+      const err = new HarvestError(EXIT.DOWNLOAD, `HTTP ${res.status} ${res.statusText}`);
+      if (!isRetryableStatus2(res.status)) throw err;
+      lastErr = err;
+    } catch (err) {
+      if (err instanceof HarvestError && /HTTP 4\d\d/.test(err.message) && !/HTTP 429/.test(err.message)) throw err;
+      lastErr = err;
+    }
+    if (attempt < retries) await sleep(retryDelayMs(attempt, retryAfter));
+  }
+  throw lastErr ?? new HarvestError(EXIT.DOWNLOAD, "\u4E0B\u8F7D\u5931\u8D25");
+}
+function findPartFile(dest) {
+  const exact = `${dest}.part`;
+  if (fs5.existsSync(exact)) return exact;
+  const dir = path5.dirname(dest);
+  const base = path5.basename(dest);
+  try {
+    for (const name of fs5.readdirSync(dir)) {
+      if (name.startsWith(`${base}.`) && name.endsWith(".part")) return path5.join(dir, name);
+    }
+  } catch {
+  }
+  return null;
+}
+function expectedTotal(res, alreadyHave) {
+  const range = res.headers.get("content-range");
+  if (range) {
+    const total = Number(range.split("/").pop());
+    if (Number.isFinite(total) && total > 0) return total;
+  }
+  const len = Number(res.headers.get("content-length") || 0);
+  if (len > 0) return res.status === 206 ? alreadyHave + len : len;
+  return null;
+}
+async function downloadTo(destBaseOrPath, url3, opts = {}) {
+  const {
+    headers,
+    timeoutMs = 6e4,
+    idleTimeoutMs = timeoutMs,
+    retries = 3,
+    forceExt,
+    fetchImpl,
+    onProgress
+  } = opts;
+  let dest = destBaseOrPath;
+  fs5.mkdirSync(path5.dirname(dest), { recursive: true });
+  let part = findPartFile(dest);
+  if (part && forceExt !== false && !path5.extname(dest)) {
+    dest = part.slice(0, -".part".length);
+  }
+  if (!part) part = `${dest}.part`;
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const have = fs5.existsSync(part) ? fs5.statSync(part).size : 0;
+    const reqHeaders = { ...headers };
+    if (have > 0) reqHeaders.Range = `bytes=${have}-`;
+    let retryAfter = null;
+    try {
+      const res = await requestOnce(url3, { headers: reqHeaders, timeoutMs, fetchImpl });
+      if (res.status === 416 && have > 0) {
+        await res.body?.cancel?.().catch?.(() => {
+        });
+        if (forceExt !== false && !path5.extname(dest)) dest += extFromUrl(url3) || ".bin";
+        fs5.renameSync(part, dest);
+        return { path: dest, bytes: have, contentType: res.headers.get("content-type") || "", resumed: true };
+      }
+      if (!res.ok && res.status !== 206) {
+        retryAfter = res.headers.get("retry-after");
+        await res.body?.cancel?.().catch?.(() => {
+        });
+        const err = new HarvestError(EXIT.DOWNLOAD, `HTTP ${res.status} ${res.statusText}`);
+        if (!isRetryableStatus2(res.status)) throw err;
+        throw err;
+      }
+      const contentType = res.headers.get("content-type") || "";
+      if (forceExt !== false && !path5.extname(dest)) {
+        dest += extFromUrl(url3) || extFromMime(contentType) || ".bin";
+        const wantedPart = `${dest}.part`;
+        if (part !== wantedPart) {
+          if (fs5.existsSync(part)) fs5.renameSync(part, wantedPart);
+          part = wantedPart;
+        }
+      }
+      const appending = res.status === 206 && have > 0;
+      const total = expectedTotal(res, appending ? have : 0);
+      let written = appending ? have : 0;
+      const out = fs5.createWriteStream(part, { flags: appending ? "a" : "w" });
+      try {
+        const reader = res.body.getReader();
+        for (; ; ) {
+          let timer;
+          const idle = new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new HarvestError(EXIT.DOWNLOAD, `\u4F20\u8F93\u5361\u4F4F\u8D85\u8FC7 ${idleTimeoutMs}ms\uFF0C\u5DF2\u65AD\u5F00\u91CD\u8BD5`)),
+              idleTimeoutMs
+            );
+          });
+          let chunk;
+          try {
+            chunk = await Promise.race([reader.read(), idle]);
+          } finally {
+            clearTimeout(timer);
+          }
+          if (chunk.done) break;
+          written += chunk.value.byteLength;
+          if (!out.write(chunk.value)) await new Promise((r) => out.once("drain", r));
+          onProgress?.({ bytes: written, total });
+        }
+      } catch (err) {
+        out.destroy();
+        await new Promise((r) => out.once("close", r));
+        throw err instanceof HarvestError ? err : new HarvestError(EXIT.DOWNLOAD, `\u4E0B\u8F7D\u4E2D\u65AD: ${err.message}`);
+      }
+      await new Promise((resolve2, reject) => out.end((e) => e ? reject(e) : resolve2()));
+      const bytes = fs5.statSync(part).size;
+      if (total != null && bytes !== total) {
+        throw new HarvestError(EXIT.DOWNLOAD, `\u6587\u4EF6\u4E0D\u5B8C\u6574: \u6536\u5230 ${bytes} \u5B57\u8282\uFF0C\u5E94\u4E3A ${total} \u5B57\u8282`);
+      }
+      fs5.renameSync(part, dest);
+      return { path: dest, bytes, contentType, resumed: appending };
+    } catch (err) {
+      lastErr = err;
+      const fatal4xx = err instanceof HarvestError && /HTTP 4\d\d/.test(err.message) && !/HTTP 429/.test(err.message);
+      if (fatal4xx) throw err;
+      if (attempt < retries) await sleep(retryDelayMs(attempt, retryAfter));
+    }
+  }
+  throw lastErr ?? new HarvestError(EXIT.DOWNLOAD, "\u4E0B\u8F7D\u5931\u8D25");
+}
+async function downloadFirst(dest, urls, opts = {}) {
+  let lastErr;
+  for (const u of urls.filter(Boolean)) {
+    try {
+      return await downloadTo(dest, u, opts);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new HarvestError(EXIT.DOWNLOAD, "\u6CA1\u6709\u53EF\u7528\u7684\u4E0B\u8F7D\u5730\u5740");
+}
+async function probeSize(url3, { headers, fetchImpl } = {}) {
+  const tries = [
+    { method: "HEAD", headers },
+    { method: "GET", headers: { ...headers, Range: "bytes=0-0" } }
+  ];
+  for (const t of tries) {
+    try {
+      const res = await requestWithRetry(url3, { ...t, retries: 1, timeoutMs: 2e4, fetchImpl });
+      let len = Number(res.headers.get("content-length") || 0);
+      const range = res.headers.get("content-range");
+      if (range) {
+        const total = Number(range.split("/").pop());
+        if (Number.isFinite(total) && total > 0) len = total;
+      }
+      if (!res.bodyUsed) await res.body?.cancel?.().catch?.(() => {
+      });
+      if (len > 0) return { bytes: len, contentType: res.headers.get("content-type") || null };
+    } catch {
+    }
+  }
+  return { bytes: null, contentType: null };
+}
+var REFERERS, EXT_BY_MIME, sleep;
+var init_download = __esm({
+  "src/download.mjs"() {
+    init_config();
+    init_errors();
+    init_proxy();
+    REFERERS = {
+      douyin: "https://www.douyin.com/",
+      bilibili: "https://www.bilibili.com/",
+      xiaohongshu: "https://www.xiaohongshu.com/",
+      x: "https://x.com/"
+    };
+    EXT_BY_MIME = {
+      "image/jpeg": ".jpg",
+      "image/png": ".png",
+      "image/webp": ".webp",
+      "image/gif": ".gif",
+      "image/heic": ".heic",
+      "video/mp4": ".mp4",
+      "audio/mp4": ".m4a",
+      "audio/mpeg": ".mp3"
+    };
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  }
+});
+
+// src/platforms/douyin.mjs
+var douyin_exports = {};
+__export(douyin_exports, {
+  commentImages: () => commentImages,
+  fetchComments: () => fetchComments,
+  normalizeComments: () => normalizeComments,
+  normalizeWork: () => normalizeWork,
+  probe: () => probe
+});
+function commentImages(comment) {
+  const urls = [];
+  for (const img of comment?.image_list ?? []) {
+    const u = img?.origin_url?.url_list?.[0] ?? img?.url_list?.[0];
+    if (u) urls.push(u);
+  }
+  const sticker = comment?.sticker?.animate_url?.url_list?.[0] ?? comment?.sticker?.static_url?.url_list?.[0];
+  if (sticker) urls.push(sticker);
+  return urls;
+}
+function normalizeComments(rawComments) {
+  const raw = [...rawComments ?? []];
+  raw.sort((a, b) => (b.digg_count ?? 0) - (a.digg_count ?? 0));
+  const ai = raw.findIndex((c) => c.label_type === 1);
+  if (ai > 0) raw.unshift(...raw.splice(ai, 1));
+  return raw.map((c, i) => ({
+    index: i,
+    cid: c.cid,
+    author: c.user?.nickname ?? "",
+    text: c.text ?? "",
+    likes: c.digg_count ?? 0,
+    ip: c.ip_label ?? null,
+    images: commentImages(c)
+  }));
+}
+function normalizeWork(a) {
+  if (!a) throw new HarvestError(EXIT.UNSUPPORTED, "\u6296\u97F3\u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const awemeType = a.aweme_type;
+  const isArticle = awemeType === 163;
+  const isVideo = VIDEO_TYPES.has(awemeType);
+  const hasImages = Array.isArray(a.images) && a.images.length > 0;
+  const type2 = isArticle ? "article" : isVideo ? "video" : hasImages ? a.is_slides ? "slides" : "gallery" : "unknown";
+  const images = hasImages ? a.images.map((im, index) => {
+    const url3 = im.url_list?.[2] ?? im.url_list?.[1] ?? im.url_list?.[0] ?? null;
+    if (im.clip_type === 4 || im.clip_type === 5) {
+      return {
+        index,
+        kind: "live",
+        url: im.url_list?.[0] ?? url3,
+        liveVideo: im.video?.play_addr_h264?.url_list?.[0] ?? im.video?.play_addr?.url_list?.[0] ?? null
+      };
+    }
+    return { index, kind: "image", url: url3, liveVideo: null };
+  }) : [];
+  const videoUrlList = a.video?.play_addr?.url_list ?? [];
+  const video = isVideo && videoUrlList.length ? {
+    url: videoUrlList[0],
+    backupUrls: videoUrlList.slice(1),
+    size: a.video.play_addr.data_size ?? null,
+    width: a.video.width ?? null,
+    height: a.video.height ?? null,
+    // 抖音接口给的是毫秒；统一成秒（文档/schema 的 duration 单位是秒）
+    duration: a.video.duration != null ? Math.round(a.video.duration) / 1e3 : null
+  } : null;
+  const music = a.music?.play_url?.url_list?.[0] ?? null;
+  return {
+    platform: "douyin",
+    type: type2,
+    id: a.aweme_id,
+    title: a.desc ?? "",
+    author: { name: a.author?.nickname ?? "", id: a.author?.uid ?? a.author?.sec_uid ?? null },
+    stats: {
+      like: a.statistics?.digg_count ?? 0,
+      comment: a.statistics?.comment_count ?? 0,
+      share: a.statistics?.share_count ?? 0,
+      collect: a.statistics?.collect_count ?? 0
+    },
+    video,
+    images,
+    music,
+    comments: null
+  };
+}
+async function probe(fetcher, target, opts = {}) {
+  const r = await fetcher.parseWork({ aweme_id: target.id });
+  if (!r.success) throw failFrom(r, "douyin");
+  const data2 = normalizeWork(r.data?.aweme_detail);
+  if (opts.comments > 0) {
+    data2.comments = await fetchComments(fetcher, target.id, opts);
+  }
+  return data2;
+}
+async function fetchComments(fetcher, awemeId, opts = {}) {
+  const cr = await fetcher.fetchWorkComments({ aweme_id: awemeId, number: opts.comments ?? 20 });
+  if (!cr.success) throw failFrom(cr, "douyin");
+  const list = normalizeComments(cr.data?.comments ?? []);
+  if (opts.replies > 0) {
+    for (const c of list) {
+      try {
+        const rr = await fetcher.fetchCommentReplies({
+          aweme_id: awemeId,
+          comment_id: c.cid,
+          number: opts.replies
+        });
+        if (rr.success) {
+          c.replies = (rr.data?.comments ?? []).map((rc) => ({
+            cid: rc.cid,
+            author: rc.user?.nickname ?? "",
+            text: rc.text ?? "",
+            likes: rc.digg_count ?? 0,
+            images: commentImages(rc)
+          }));
+        }
+      } catch {
+      }
+    }
+  }
+  return list;
+}
+var VIDEO_TYPES;
+var init_douyin = __esm({
+  "src/platforms/douyin.mjs"() {
+    init_errors();
+    VIDEO_TYPES = /* @__PURE__ */ new Set([0, 4, 55, 61]);
+  }
+});
+
+// src/platforms/bilibili.mjs
+var bilibili_exports = {};
+__export(bilibili_exports, {
+  QUALITY_LABELS: () => QUALITY_LABELS,
+  fetchComments: () => fetchComments2,
+  normalizeOpus: () => normalizeOpus,
+  normalizeVideo: () => normalizeVideo,
+  opusArticlePics: () => opusArticlePics,
+  pickStream: () => pickStream,
+  probe: () => probe2
+});
+function pickStream(sd, quality = "720p") {
+  const cap = QUALITY_IDS[quality] ?? 64;
+  const videos = [...sd?.dash?.video ?? []];
+  let picked = null;
+  if (videos.length) {
+    const allowed = videos.filter((v) => v.id <= cap);
+    const pool = allowed.length ? allowed : videos;
+    const byQuality = Math.max(...pool.map((v) => v.id));
+    const sameQ = pool.filter((v) => v.id === byQuality);
+    const prefer = [7, 12, 13];
+    picked = prefer.map((c) => sameQ.find((v) => v.codecid === c)).find(Boolean) ?? sameQ[0];
+  }
+  const audios = [...sd?.dash?.audio ?? []].sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0));
+  const audio = audios[0] ?? null;
+  if (picked) {
+    return {
+      url: picked.baseUrl ?? picked.base_url ?? picked.baseURL,
+      backupUrls: picked.backupUrl ?? picked.backup_url ?? [],
+      width: picked.width ?? null,
+      height: picked.height ?? null,
+      bandwidth: picked.bandwidth ?? null,
+      codec: picked.codecid ?? null,
+      quality: { id: picked.id, label: QUALITY_LABELS[picked.id] ?? String(picked.id) },
+      audio: audio ? {
+        url: audio.baseUrl ?? audio.base_url,
+        backupUrls: audio.backupUrl ?? audio.backup_url ?? [],
+        bandwidth: audio.bandwidth ?? null
+      } : null,
+      merge: Boolean(audio)
+    };
+  }
+  const durl = sd?.durl?.[0];
+  if (durl?.url) {
+    return {
+      url: durl.url,
+      backupUrls: (sd.durl ?? []).slice(1).map((d) => d.url),
+      width: null,
+      height: null,
+      bandwidth: null,
+      codec: null,
+      quality: { id: sd.quality ?? null, label: QUALITY_LABELS[sd.quality] ?? sd.format ?? null },
+      audio: null,
+      merge: false
+    };
+  }
+  throw new HarvestError(EXIT.ERROR, "B\u7AD9\u6CA1\u6709\u8FD4\u56DE\u53EF\u7528\u7684\u89C6\u9891\u6D41");
+}
+function normalizeVideo(vd, page, stream4) {
+  return {
+    platform: "bilibili",
+    type: "video",
+    id: vd.bvid,
+    title: vd.title ?? "",
+    author: { name: vd.owner?.name ?? "", id: vd.owner?.mid != null ? String(vd.owner.mid) : null },
+    stats: {
+      like: vd.stat?.like ?? 0,
+      comment: vd.stat?.reply ?? 0,
+      share: vd.stat?.share ?? 0,
+      collect: vd.stat?.favorite ?? 0
+    },
+    video: {
+      url: stream4.url,
+      backupUrls: stream4.backupUrls,
+      width: stream4.width,
+      height: stream4.height,
+      duration: page?.duration ?? vd.duration ?? null,
+      quality: stream4.quality,
+      codec: stream4.codec,
+      audio: stream4.audio,
+      merge: stream4.merge
+    },
+    pages: (vd.pages ?? []).map((p) => ({
+      page: p.page,
+      cid: p.cid,
+      title: p.part ?? "",
+      duration: p.duration ?? null
+    })),
+    page: page?.page ?? 1,
+    images: [],
+    comments: null
+  };
+}
+function normalizeOpus(item) {
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9 opus \u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const major = item.modules?.module_dynamic?.major ?? {};
+  const opus = major.opus;
+  if (!opus) {
+    throw new HarvestError(EXIT.UNSUPPORTED, `B\u7AD9 opus \u6682\u4E0D\u652F\u6301\u8BE5\u5F62\u6001\uFF08major.type=${major.type ?? "unknown"}\uFF09\uFF0C\u76EE\u524D\u53EA\u652F\u6301\u56FE\u6587 opus`);
+  }
+  const author = item.modules?.module_author ?? {};
+  const stat = item.modules?.module_stat ?? {};
+  const images = (opus.pics ?? []).filter((p) => p?.url).map((p, index) => ({
+    index,
+    kind: p.live_url ? "live" : "image",
+    url: p.url,
+    liveVideo: p.live_url || null
+  }));
+  return {
+    platform: "bilibili",
+    type: "opus",
+    id: String(item.id_str ?? ""),
+    title: (opus.title ?? "").trim() || String(opus.summary?.text ?? "").trim().split("\n")[0].slice(0, 80),
+    author: { name: author.name ?? "", id: author.mid != null ? String(author.mid) : null },
+    stats: {
+      like: stat.like?.count ?? 0,
+      comment: stat.comment?.count ?? 0,
+      share: stat.forward?.count ?? 0,
+      collect: stat.favorite?.count ?? 0
+    },
+    video: null,
+    images,
+    comments: null
+  };
+}
+async function probe2(fetcher, target, opts = {}) {
+  if (target.opusId) return probeOpus(fetcher, target, opts);
+  let bvid = target.bvid;
+  if (!bvid && target.aid) {
+    const conv = await fetcher.convertAvToBv({ aid: target.aid });
+    if (!conv.success) throw failFrom(conv, "bilibili");
+    bvid = conv.data?.bvid ?? conv.data?.data?.bvid ?? String(conv.data);
+  }
+  const info = await fetcher.fetchVideoInfo({ bvid });
+  if (!info.success) throw failFrom(info, "bilibili");
+  const vd = info.data?.data ?? info.data;
+  if (!vd?.bvid) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9\u4F5C\u54C1\u4E0D\u5B58\u5728");
+  const wanted = opts.page ?? target.page ?? 1;
+  const page = (vd.pages ?? []).find((p) => p.page === wanted) ?? vd.pages?.[0];
+  if (!page) throw new HarvestError(EXIT.ERROR, "B\u7AD9\u6CA1\u6709\u5206P\u4FE1\u606F");
+  const sr = await fetcher.fetchVideoStreamUrl({ avid: vd.aid, cid: page.cid });
+  if (!sr.success) throw failFrom(sr, "bilibili");
+  const sd = sr.data?.data ?? sr.data;
+  const stream4 = pickStream(sd, opts.quality ?? "720p");
+  const data2 = normalizeVideo(vd, page, stream4);
+  if (opts.comments > 0) {
+    data2.comments = await fetchComments2(fetcher, String(vd.aid), opts);
+  }
+  return data2;
+}
+function opusArticlePics(article) {
+  const paras = article?.opus?.content?.paragraphs ?? [];
+  const pics = [];
+  for (const para of paras) {
+    for (const pic of para?.pic?.pics ?? []) if (pic?.url) pics.push(pic);
+  }
+  return pics;
+}
+async function probeOpus(fetcher, target, opts = {}) {
+  const r = await fetcher.fetchDynamicDetail({ dynamic_id: String(target.opusId) });
+  if (!r.success) throw failFrom(r, "bilibili");
+  const d = r.data?.data ?? r.data;
+  const item = d?.item;
+  if (!item) throw new HarvestError(EXIT.UNSUPPORTED, "B\u7AD9\u4F5C\u54C1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
+  const data2 = normalizeOpus(item);
+  if (!data2.id) data2.id = String(target.opusId);
+  if (item.type === "DYNAMIC_TYPE_ARTICLE" && item.basic?.rid_str != null) {
+    try {
+      const ar = await fetcher.fetchArticleContent({ id: String(item.basic.rid_str) });
+      if (ar.success) {
+        const article = ar.data?.data ?? ar.data;
+        for (const pic of opusArticlePics(article)) {
+          const url3 = String(pic.url).replace(/^http:\/\//i, "https://");
+          if (data2.images.some((im) => im.url === url3)) continue;
+          data2.images.push({
+            index: data2.images.length,
+            kind: pic.live_url ? "live" : "image",
+            url: url3,
+            liveVideo: pic.live_url || null
+          });
+        }
+      }
+    } catch {
+    }
+  }
+  if (!data2.images.length) throw new HarvestError(EXIT.UNSUPPORTED, "\u8FD9\u6761 B\u7AD9 opus \u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u56FE\u7247\uFF08\u7EAF\u6587\u5B57\u52A8\u6001\u6682\u4E0D\u652F\u6301\uFF09");
+  if (opts.comments > 0) {
+    const basic = item.basic ?? {};
+    const oid = String(basic.comment_id_str ?? item.id_str ?? target.opusId);
+    const commentType = Number(basic.comment_type ?? 17);
+    data2.comments = await fetchComments2(fetcher, oid, { ...opts, commentType });
+  }
+  return data2;
+}
+async function fetchComments2(fetcher, oid, opts = {}) {
+  const r = await fetcher.fetchComments({ oid, type: opts.commentType ?? 1, number: opts.comments ?? 20 });
+  if (!r.success) throw failFrom(r, "bilibili");
+  const raw = r.data?.data?.replies ?? r.data?.replies ?? [];
+  return raw.map((c, i) => ({
+    index: i,
+    cid: String(c.rpid ?? c.rpid_str ?? ""),
+    author: c.member?.uname ?? "",
+    text: c.content?.message ?? "",
+    likes: c.like ?? 0,
+    images: (c.content?.pictures ?? []).map((p) => p.img_src).filter(Boolean)
+  }));
+}
+var QUALITY_LABELS, QUALITY_IDS;
+var init_bilibili = __esm({
+  "src/platforms/bilibili.mjs"() {
+    init_errors();
+    QUALITY_LABELS = {
+      16: "360p",
+      32: "480p",
+      64: "720p",
+      80: "1080p",
+      112: "1080p+",
+      116: "1080p60",
+      120: "4k"
+    };
+    QUALITY_IDS = { "360p": 16, "480p": 32, "720p": 64, "1080p": 80, "1080p+": 112, "1080p60": 116, "4k": 120 };
+  }
+});
+
+// src/platforms/xiaohongshu.mjs
+var xiaohongshu_exports = {};
+__export(xiaohongshu_exports, {
+  fetchComments: () => fetchComments3,
+  normalizeCard: () => normalizeCard,
+  pickXhsVideo: () => pickXhsVideo,
+  probe: () => probe3
+});
+function imageUrl(img) {
+  return img?.url_default ?? img?.info_list?.find((i) => i.image_scene === "WB_DFT")?.url ?? img?.info_list?.[0]?.url ?? img?.url_pre ?? null;
+}
+function pickXhsVideo(card) {
+  const stream4 = card?.video?.media?.stream;
+  if (!stream4) return null;
+  const all3 = Object.values(stream4).flat().filter((s) => s && s.master_url);
+  if (!all3.length) return null;
+  all3.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+  const best = all3[0];
+  return {
+    url: best.master_url,
+    backupUrls: best.backup_urls ?? [],
+    width: best.width ?? null,
+    height: best.height ?? null,
+    duration: Math.round((best.duration ?? 0) / 1e3) || null,
+    size: best.size ?? null,
+    codec: best.video_codec ?? null
+  };
+}
+function normalizeCard(card) {
+  if (!card) throw new HarvestError(EXIT.UNSUPPORTED, "\u5C0F\u7EA2\u4E66\u7B14\u8BB0\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
+  const video = pickXhsVideo(card);
+  const images = (card.image_list ?? []).map((im, index) => ({
+    index,
+    kind: im.live_photo ? "live" : "image",
+    url: imageUrl(im),
+    liveVideo: im.live_photo ? im.stream?.h264?.[0]?.master_url ?? im.stream?.h265?.[0]?.master_url ?? null : null
+  }));
+  return {
+    platform: "xiaohongshu",
+    type: video ? "video" : "gallery",
+    id: card.note_id,
+    title: card.title || card.desc || "",
+    author: { name: card.user?.nickname ?? "", id: card.user?.user_id ?? null },
+    stats: {
+      like: Number(card.interact_info?.liked_count ?? 0) || 0,
+      comment: Number(card.interact_info?.comment_count ?? 0) || 0,
+      share: Number(card.interact_info?.share_count ?? 0) || 0,
+      collect: Number(card.interact_info?.collected_count ?? 0) || 0
+    },
+    video,
+    images,
+    comments: null
+  };
+}
+async function probe3(fetcher, target, opts = {}) {
+  if (!target.xsecToken) {
+    throw new HarvestError(
+      EXIT.UNSUPPORTED,
+      "\u5C0F\u7EA2\u4E66\u94FE\u63A5\u7F3A\u5C11 xsec_token\uFF08\u4ECE App \u5206\u4EAB\u51FA\u6765\u7684\u94FE\u63A5\u901A\u5E38\u5E26\uFF1B\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CC /explore/<id> \u540E\u9762 ?xsec_token=... \u8FD9\u4E00\u6BB5\u8981\u4FDD\u7559\uFF09"
+    );
+  }
+  const r = await fetcher.fetchNoteDetail({ note_id: target.id, xsec_token: target.xsecToken });
+  if (!r.success) throw failFrom(r, "xiaohongshu");
+  const items = r.data?.data?.items ?? r.data?.items ?? [];
+  const card = items?.[0]?.note_card ?? r.data?.data;
+  const data2 = normalizeCard(card);
+  if (opts.comments > 0) data2.comments = await fetchComments3(fetcher, target, opts);
+  return data2;
+}
+async function fetchComments3(fetcher, target, opts = {}) {
+  const r = await fetcher.fetchNoteComments({
+    note_id: target.id,
+    xsec_token: target.xsecToken,
+    number: opts.comments ?? 20
+  });
+  if (!r.success) throw failFrom(r, "xiaohongshu");
+  const raw = r.data?.data?.comments ?? r.data?.comments ?? [];
+  return raw.map((c, i) => ({
+    index: i,
+    cid: c.id ?? "",
+    author: c.user_info?.nickname ?? "",
+    text: c.content ?? "",
+    likes: Number(c.like_count ?? 0) || 0,
+    images: (c.pictures ?? []).map(imageUrl).filter(Boolean)
+  }));
+}
+var init_xiaohongshu = __esm({
+  "src/platforms/xiaohongshu.mjs"() {
+    init_errors();
+  }
+});
+
+// src/platforms/x.mjs
+var x_exports = {};
+__export(x_exports, {
+  fetchComments: () => fetchComments4,
+  needsCookie: () => needsCookie,
+  normalizeFx: () => normalizeFx,
+  normalizeSyndication: () => normalizeSyndication,
+  probe: () => probe4
+});
+function tokenFor(id) {
+  return ((Number(id) / 1e15 * Math.PI) ** 0.5 * 1e15).toFixed(0);
+}
+function resolutionFromUrl(url3) {
+  const m = String(url3).match(/\/(\d{2,5})x(\d{2,5})\//);
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+}
+function pickMp4(variants) {
+  const mp4s = (variants ?? []).filter((v) => /mp4/i.test(v.type ?? v.container ?? v.content_type ?? "") && (v.src ?? v.url));
+  if (!mp4s.length) return [];
+  const scored = mp4s.map((v) => {
+    const url3 = v.src ?? v.url;
+    const res = resolutionFromUrl(url3);
+    const area = res ? res.width * res.height : Number(v.bitrate ?? 0);
+    return { url: url3, area: area || Number(v.bitrate ?? 0), res };
+  }).sort((a, b) => b.area - a.area);
+  return scored;
+}
+function normalizeSyndicationVideo(m) {
+  if (!m) return null;
+  const ranked = pickMp4(m.variants ?? m.video_info?.variants);
+  if (!ranked.length) return null;
+  const best = ranked[0];
+  const res = best.res ?? resolutionFromUrl(best.url);
+  const info = m.original_info ?? {};
+  const durationMs = m.durationMs ?? m.video_info?.duration_millis;
+  return {
+    url: best.url,
+    backupUrls: ranked.slice(1).map((x) => x.url),
+    width: m.width ?? info.width ?? res?.width ?? null,
+    height: m.height ?? info.height ?? res?.height ?? null,
+    duration: durationMs > 0 ? Math.round(durationMs / 100) / 10 : null,
+    gif: m.type === "animated_gif" || m.contentType === "gif" || m.content_type === "video/gif",
+    poster: m.poster ?? m.media_url_https ?? null
+  };
+}
+function normalizeSyndicationPhoto(p, index) {
+  const raw = p.media_url_https ?? p.url ?? null;
+  const info = p.original_info ?? {};
+  return {
+    index,
+    kind: "image",
+    url: raw ? raw.includes("?") ? raw : `${raw}?name=orig` : null,
+    liveVideo: null,
+    width: p.width ?? info.width ?? null,
+    height: p.height ?? info.height ?? null
+  };
+}
+function normalizeSyndication(d) {
+  if (!d || !d.id_str) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const details = Array.isArray(d.mediaDetails) ? d.mediaDetails : [];
+  let videos = details.filter((m) => m.type === "animated_gif" || m.type === "video").map(normalizeSyndicationVideo).filter(Boolean);
+  let images = details.filter((m) => m.type === "photo").map(normalizeSyndicationPhoto);
+  if (!videos.length && d.video) {
+    const video2 = normalizeSyndicationVideo(d.video);
+    if (video2) videos = [video2];
+  }
+  if (!images.length) images = (d.photos ?? []).map(normalizeSyndicationPhoto);
+  images = images.map((p, index) => ({ ...p, index }));
+  const video = videos[0] ?? null;
+  return {
+    platform: "x",
+    type: video ? "video" : images.length ? "gallery" : "unknown",
+    id: d.id_str,
+    title: String(d.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
+    author: { name: d.user?.name ?? "", id: d.user?.screen_name ?? null },
+    stats: {
+      like: d.favorite_count ?? 0,
+      comment: d.conversation_count ?? 0,
+      share: 0,
+      collect: 0
+    },
+    video,
+    videos,
+    images,
+    comments: null
+  };
+}
+function normalizeFx(f) {
+  const t = f?.tweet;
+  if (!t || !t.id) throw new HarvestError(EXIT.UNSUPPORTED, "\u63A8\u6587\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664");
+  const media = t.media?.all ?? [];
+  const vids = media.filter((m) => m.type === "video" || m.type === "gif");
+  const videos = vids.map((v) => {
+    const ranked = pickMp4(v.formats ?? v.variants);
+    const url3 = ranked[0]?.url ?? v.url;
+    if (!url3) return null;
+    const res = ranked[0]?.res;
+    return {
+      url: url3,
+      backupUrls: ranked.slice(1).map((x) => x.url),
+      width: v.width ?? res?.width ?? null,
+      height: v.height ?? res?.height ?? null,
+      duration: v.duration ? Math.round(v.duration * 10) / 10 : null,
+      gif: v.type === "gif",
+      poster: v.thumbnail_url ?? null
+    };
+  }).filter(Boolean);
+  const video = videos[0] ?? null;
+  const images = media.filter((m) => m.type === "photo").map((m, index) => ({
+    index,
+    kind: "image",
+    url: m.url,
+    liveVideo: null,
+    width: m.width ?? null,
+    height: m.height ?? null
+  }));
+  return {
+    platform: "x",
+    type: video ? "video" : images.length ? "gallery" : "unknown",
+    id: t.id,
+    title: String(t.text ?? "").replace(/\s*https:\/\/t\.co\/\S+\s*$/u, "").trim(),
+    author: { name: t.author?.name ?? "", id: t.author?.screen_name ?? null },
+    stats: {
+      like: t.likes ?? 0,
+      comment: t.replies ?? 0,
+      share: t.retweets ?? 0,
+      collect: t.bookmarks ?? 0
+    },
+    video,
+    videos,
+    images,
+    comments: null
+  };
+}
+async function fetchJson(url3, label) {
+  const timeoutMs = requestTimeoutMs();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res;
+  try {
+    res = await proxyFetch(url3, {
+      headers: { "User-Agent": DEFAULT_UA, Accept: "application/json" },
+      signal: ctrl.signal
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") throw new HarvestError(EXIT.DOWNLOAD, `${label} \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`);
+    throw new HarvestError(EXIT.DOWNLOAD, `${label} \u8BF7\u6C42\u5931\u8D25: ${err.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  return res;
+}
+async function fetchSyndication(id) {
+  const url3 = `${SYNDICATION}?id=${id}&lang=en&token=${tokenFor(id)}`;
+  const res = await fetchJson(url3, "syndication");
+  if (!res.ok) {
+    const err = new HarvestError(res.status === 401 || res.status === 403 ? EXIT.AUTH : EXIT.UNSUPPORTED, `syndication HTTP ${res.status}`);
+    throw err;
+  }
+  const text = await res.text();
+  if (!text || text === "{}" || text === "null") throw new HarvestError(EXIT.UNSUPPORTED, "syndication \u8FD4\u56DE\u7A7A");
+  return JSON.parse(text);
+}
+async function fetchFx(id) {
+  const res = await fetchJson(`${FXTWITTER}/${id}`, "fxtwitter");
+  if (!res.ok) {
+    throw new HarvestError([401, 403].includes(res.status) ? EXIT.AUTH : EXIT.UNSUPPORTED, `fxtwitter HTTP ${res.status}`);
+  }
+  const data2 = await res.json();
+  if (data2?.code && data2.code !== 200) throw new HarvestError(EXIT.UNSUPPORTED, `fxtwitter: ${data2.message ?? data2.code}`);
+  return data2;
+}
+async function probe4(_fetcher, target, opts = {}) {
+  let firstErr = null;
+  try {
+    return normalizeSyndication(await fetchSyndication(target.id));
+  } catch (err) {
+    firstErr = err;
+  }
+  if (opts.noFx || process.env.HARVEST_NO_FX) {
+    const code = firstErr?.exitCode === EXIT.AUTH ? EXIT.AUTH : EXIT.UNSUPPORTED;
+    throw new HarvestError(code, `X \u63A8\u6587\u89E3\u6790\u5931\u8D25\uFF08\u5DF2\u7981\u7528 fxtwitter \u515C\u5E95\uFF09: ${firstErr?.message ?? ""}`);
+  }
+  try {
+    return normalizeFx(await fetchFx(target.id));
+  } catch (err) {
+    const code = firstErr?.exitCode === EXIT.AUTH && err.exitCode === EXIT.AUTH ? EXIT.AUTH : EXIT.UNSUPPORTED;
+    throw new HarvestError(
+      code,
+      code === EXIT.AUTH ? `\u8FD9\u6761\u63A8\u6587\u9700\u8981\u767B\u5F55\u624D\u80FD\u770B\uFF08\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301 X cookie\uFF09: ${firstErr.message}` : `X \u63A8\u6587\u89E3\u6790\u5931\u8D25\uFF1A${firstErr?.message ?? ""} / ${err.message}`
+    );
+  }
+}
+async function fetchComments4() {
+  return [];
+}
+var SYNDICATION, FXTWITTER, needsCookie;
+var init_x = __esm({
+  "src/platforms/x.mjs"() {
+    init_config();
+    init_proxy();
+    init_errors();
+    SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result";
+    FXTWITTER = "https://api.fxtwitter.com/status";
+    needsCookie = false;
+  }
+});
+
+// src/core.mjs
+var core_exports3 = {};
+__export(core_exports3, {
+  convertToGif: () => convertToGif,
+  fetch: () => fetch2,
+  fetchMany: () => fetchMany,
+  getFfmpeg: () => getFfmpeg,
+  mapPool: () => mapPool,
+  mergeVideoAudio: () => mergeVideoAudio,
+  probe: () => probe5
+});
+import fs6 from "node:fs";
+import path6 from "node:path";
+import { spawnSync } from "node:child_process";
+function getFfmpeg() {
+  if (ffmpegCache != null) return ffmpegCache;
+  const r = spawnSync("ffmpeg", ["-version"], { stdio: "ignore", timeout: 1e4 });
+  ffmpegCache = r.status === 0;
+  return ffmpegCache;
+}
+function mergeVideoAudio(videoPath, audioPath, outPath) {
+  if (!getFfmpeg()) return false;
+  const r = spawnSync(
+    "ffmpeg",
+    ["-y", "-loglevel", "error", "-i", videoPath, "-i", audioPath, "-c", "copy", "-shortest", outPath],
+    { stdio: "ignore", timeout: 10 * 60 * 1e3 }
+  );
+  return r.status === 0 && fs6.existsSync(outPath);
+}
+function convertToGif(videoPath, outPath) {
+  if (!getFfmpeg()) return false;
+  const vf = "fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse";
+  const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-i", videoPath, "-vf", vf, "-loop", "0", outPath], {
+    stdio: "ignore",
+    timeout: 2 * 60 * 1e3
+  });
+  return r.status === 0 && fs6.existsSync(outPath);
+}
+async function mapPool(items, concurrency, fn) {
+  const limit = Math.max(1, Math.min(Number(concurrency) || 4, 16));
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        results[i] = { ok: true, value: await fn(items[i], i) };
+      } catch (err) {
+        results[i] = { ok: false, error: err };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length || 1) }, worker));
+  return results;
+}
+async function probe5(input2, opts = {}, cookies = {}) {
+  const target = await identify2(input2);
+  const adapter2 = ADAPTERS[target.platform];
+  let data2;
+  if (adapter2?.needsCookie === false) {
+    data2 = await adapter2.probe(null, target, opts);
+  } else {
+    const fetchers = makeFetchers(cookies);
+    const fetcher = requireFetcher(fetchers, target.platform);
+    data2 = await adapter2.probe(fetcher, target, opts);
+  }
+  return { target, data: data2 };
+}
+function parseIndexSpec(spec, label) {
+  if (spec == null || spec === "") return null;
+  const parts = String(spec).split(",").map((s) => s.trim()).filter(Boolean);
+  const set2 = /* @__PURE__ */ new Set();
+  for (const p of parts) {
+    const n = Number(p);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new HarvestError(EXIT.ERROR, `${label} \u5E8F\u53F7\u4E0D\u5408\u6CD5: "${p}"\uFF08\u5E94\u4E3A\u975E\u8D1F\u6574\u6570\uFF0C\u9017\u53F7\u5206\u9694\uFF0C\u5982 0,2\uFF09`);
+    }
+    set2.add(n);
+  }
+  return set2;
+}
+function progressLogger(label) {
+  let last = 0;
+  return ({ bytes, total }) => {
+    const now = Date.now();
+    if (now - last < 2e3) return;
+    last = now;
+    const mb = (bytes / 1024 / 1024).toFixed(1);
+    const pct = total ? ` (${Math.floor(bytes / total * 100)}%)` : "";
+    process.stderr.write(`  ${label}: ${mb} MB${pct}
+`);
+  };
+}
+async function fetch2(input2, opts = {}, cookies = {}) {
+  const probeOpts = {
+    comments: opts.commentImages || opts.commentIndex != null ? Math.max(opts.comments ?? 20, 20) : 0,
+    replies: opts.replies ?? 0,
+    page: opts.page,
+    quality: opts.quality,
+    noFx: opts.noFx
+  };
+  const { data: data2 } = await probe5(input2, probeOpts, cookies);
+  const platform = data2.platform;
+  const headers = platformHeaders(platform);
+  const mediaHeaders = platform === "bilibili" ? { ...headers, Range: "bytes=0-" } : headers;
+  const dir = path6.resolve(opts.out || "out", `${platform}_${data2.id}`);
+  const files = [];
+  const failures = [];
+  const want = { video: true, images: true, comments: Boolean(opts.commentImages || opts.commentIndex != null) };
+  if (opts.imagesOnly) want.video = false;
+  if (opts.videoOnly) want.images = false;
+  const concurrency = opts.concurrency ?? 4;
+  const dlOpts = (label) => ({
+    headers,
+    ...opts.progress ? { onProgress: progressLogger(label) } : {}
+  });
+  if (!opts.dryRun) fs6.mkdirSync(dir, { recursive: true });
+  const videos = (Array.isArray(data2.videos) && data2.videos.length ? data2.videos : data2.video ? [data2.video] : []).filter((v) => v?.url);
+  const multiVideo = videos.length > 1;
+  for (let i = 0; want.video && i < videos.length; i++) {
+    const item = videos[i];
+    const index = multiVideo ? i : 0;
+    const isGif = Boolean(item.gif);
+    const stem = multiVideo ? `${isGif ? "gif" : "video"}_${pad3(i)}` : "video";
+    const base = path6.join(dir, stem);
+    try {
+      if (opts.dryRun) {
+        const s = await probeSize(item.url, { headers });
+        files.push({ kind: isGif ? "gif" : "video", index, path: null, bytes: s.bytes, url: item.url });
+        continue;
+      }
+      const v = await downloadFirst(base, [item.url, ...item.backupUrls ?? []], {
+        headers: mediaHeaders,
+        ...opts.progress ? { onProgress: progressLogger(stem) } : {}
+      });
+      const res = { kind: "video", index, path: v.path, bytes: v.bytes };
+      let videoPath = v.path;
+      if (isGif && opts.gif !== false) {
+        const gifPath = path6.join(dir, `${stem}.gif`);
+        if (convertToGif(videoPath, gifPath)) {
+          fs6.rmSync(videoPath, { force: true });
+          res.kind = "gif";
+          res.path = gifPath;
+          res.bytes = fs6.statSync(gifPath).size;
+          res.converted = true;
+          videoPath = gifPath;
+        } else {
+          res.gif = false;
+          process.stderr.write("\u63D0\u793A: \u6CA1\u6709 ffmpeg\uFF0C\u4FDD\u7559 mp4 \u539F\u6837\uFF08\u672A\u8F6C GIF\uFF09\n");
+        }
+      }
+      if (item.audio?.url) {
+        const a = await downloadFirst(path6.join(dir, multiVideo ? `audio_${pad3(i)}` : "audio"), [item.audio.url, ...item.audio.backupUrls ?? []], { headers: mediaHeaders });
+        const merged = path6.join(dir, multiVideo ? `${stem}.mp4` : "video.mp4");
+        if (mergeVideoAudio(videoPath, a.path, merged)) {
+          if (path6.resolve(videoPath) !== path6.resolve(merged)) fs6.rmSync(videoPath, { force: true });
+          fs6.rmSync(a.path, { force: true });
+          res.kind = "video";
+          res.path = merged;
+          res.bytes = fs6.statSync(merged).size;
+          res.merged = true;
+          delete res.converted;
+          videoPath = merged;
+        } else {
+          res.merged = false;
+          res.audioPath = a.path;
+          files.push({ kind: "audio", index, path: a.path, bytes: a.bytes });
+        }
+      }
+      files.push(res);
+    } catch (err) {
+      failures.push({ kind: isGif ? "gif" : "video", index, url: item.url, error: err.message, exitCode: err.exitCode ?? EXIT.DOWNLOAD });
+    }
+  }
+  const images = Array.isArray(data2.images) ? data2.images : [];
+  if (want.images && images.length) {
+    const spec = parseIndexSpec(opts.imageIndex, "--image-index");
+    const selected = spec ? images.filter((img) => spec.has(img.index)) : images;
+    if (spec) {
+      const found = new Set(selected.map((img) => img.index));
+      const missing = [...spec].filter((n) => !found.has(n));
+      if (missing.length) {
+        failures.push({
+          kind: "image",
+          index: missing[0],
+          error: `--image-index \u5E8F\u53F7\u4E0D\u5B58\u5728: ${missing.join(",")}\uFF08\u5171 ${images.length} \u5F20\uFF0C\u5E8F\u53F7 0-${images.length - 1}\uFF09`,
+          exitCode: EXIT.ERROR
+        });
+      }
+    }
+    const results = await mapPool(selected.filter((img) => img.url), concurrency, async (img) => {
+      const base = path6.join(dir, `image_${pad3(img.index)}`);
+      if (opts.dryRun) {
+        const s = await probeSize(img.url, { headers });
+        return [{ kind: img.kind, index: img.index, path: null, bytes: s.bytes, url: img.url }];
+      }
+      const out = [];
+      const d = await downloadFirst(base, [img.url], dlOpts(`image_${pad3(img.index)}`));
+      out.push({ kind: img.kind, index: img.index, path: d.path, bytes: d.bytes });
+      if (img.liveVideo && opts.livePhoto) {
+        const lv = await downloadFirst(path6.join(dir, `live_${pad3(img.index)}`), [img.liveVideo], dlOpts(`live_${pad3(img.index)}`));
+        out.push({ kind: "liveVideo", index: img.index, path: lv.path, bytes: lv.bytes });
+      }
+      return out;
+    });
+    results.forEach((r, i) => {
+      if (r.ok) files.push(...r.value);
+      else failures.push({ kind: "image", index: selected[i]?.index, url: selected[i]?.url, error: r.error.message, exitCode: r.error.exitCode ?? EXIT.DOWNLOAD });
+    });
+  }
+  if (want.comments && Array.isArray(data2.comments)) {
+    let comments2 = data2.comments;
+    if (opts.commentIndex != null) {
+      comments2 = comments2.filter((c) => c.index === Number(opts.commentIndex));
+      if (!comments2.length) {
+        failures.push({
+          kind: "comment",
+          index: Number(opts.commentIndex),
+          error: `--comment-index \u5E8F\u53F7\u4E0D\u5B58\u5728: ${opts.commentIndex}\uFF08\u6293\u5230 ${data2.comments.length} \u6761\u8BC4\u8BBA\uFF09`,
+          exitCode: EXIT.ERROR
+        });
+      }
+    }
+    const jobs = [];
+    for (const c of comments2) {
+      let imgs = (c.images ?? []).map((u, i) => ({ i, u }));
+      if (opts.commentImageIndex != null) imgs = imgs.filter((x) => x.i === Number(opts.commentImageIndex));
+      for (const { i, u } of imgs) jobs.push({ c, i, u });
+    }
+    const results = await mapPool(jobs, concurrency, async ({ c, i, u }) => {
+      const base = path6.join(dir, `comment_${pad3(c.index)}_${pad3(i)}`);
+      if (opts.dryRun) {
+        const s = await probeSize(u, { headers });
+        return { kind: "comment", comment: c.index, index: i, path: null, bytes: s.bytes, url: u };
+      }
+      const d = await downloadTo(base, u, dlOpts(`comment_${pad3(c.index)}_${pad3(i)}`));
+      return { kind: "comment", comment: c.index, index: i, path: d.path, bytes: d.bytes };
+    });
+    results.forEach((r, i) => {
+      if (r.ok) files.push(r.value);
+      else failures.push({ kind: "comment", comment: jobs[i].c.index, index: jobs[i].i, url: jobs[i].u, error: r.error.message, exitCode: r.error.exitCode ?? EXIT.DOWNLOAD });
+    });
+  }
+  if (!files.length) {
+    if (failures.length) {
+      const f = failures[0];
+      throw new HarvestError(f.exitCode ?? EXIT.DOWNLOAD, failures.map((x) => x.error).join("\uFF1B"));
+    }
+    throw new HarvestError(EXIT.ERROR, "\u6CA1\u6709\u5339\u914D\u5230\u53EF\u4E0B\u8F7D\u7684\u5185\u5BB9\uFF08\u68C0\u67E5 --images-only / --video-only / --comment-index\uFF09");
+  }
+  const result = { probe: data2, dir, files, failures };
+  if (!opts.dryRun && !opts.noInfo) {
+    const infoPath = path6.join(dir, "info.json");
+    const info = {
+      source: input2,
+      fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      platform: data2.platform,
+      type: data2.type,
+      id: data2.id,
+      title: data2.title ?? "",
+      author: data2.author ?? null,
+      stats: data2.stats ?? null,
+      files: files.map((f) => ({ ...f, path: f.path ? path6.basename(f.path) : null })),
+      failures
+    };
+    fs6.writeFileSync(infoPath, `${JSON.stringify(info, null, 2)}
+`);
+    result.infoPath = infoPath;
+  }
+  return result;
+}
+async function fetchMany(inputs, opts = {}, cookies = {}) {
+  const results = [];
+  const failures = [];
+  for (const input2 of inputs) {
+    try {
+      results.push(await fetch2(input2, opts, cookies));
+    } catch (err) {
+      failures.push({ input: input2, error: err.message, exitCode: err.exitCode ?? EXIT.ERROR });
+    }
+  }
+  return { results, failures };
+}
+var ADAPTERS, pad3, ffmpegCache;
+var init_core3 = __esm({
+  "src/core.mjs"() {
+    init_url();
+    init_client();
+    init_download();
+    init_errors();
+    init_douyin();
+    init_bilibili();
+    init_xiaohongshu();
+    init_x();
+    ADAPTERS = { douyin: douyin_exports, bilibili: bilibili_exports, xiaohongshu: xiaohongshu_exports, x: x_exports };
+    pad3 = (n) => String(n + 1).padStart(2, "0");
+    ffmpegCache = null;
+  }
+});
 
 // src/cli.mjs
-var VERSION4 = "0.3.0";
-var HELP = `harvest ${VERSION4} \u2014 \u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66 \u89E3\u6790\u4E0E\u4E0B\u8F7D
+init_errors();
+init_config();
+import fs7 from "node:fs";
+import readline2 from "node:readline/promises";
+
+// src/version.mjs
+import fs2 from "node:fs";
+import path2 from "node:path";
+import { fileURLToPath } from "node:url";
+function readVersion() {
+  if (true) return "0.4.0";
+  try {
+    const pkgPath = path2.resolve(path2.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    return JSON.parse(fs2.readFileSync(pkgPath, "utf8")).version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+var VERSION = readVersion();
+
+// src/cli.mjs
+init_proxy();
+init_out();
+var PLATFORM_LABEL2 = { douyin: "\u6296\u97F3", bilibili: "B\u7AD9", xiaohongshu: "\u5C0F\u7EA2\u4E66" };
+var HELP = `harvest ${VERSION} \u2014 \u6296\u97F3 / B\u7AD9 / \u5C0F\u7EA2\u4E66 / X \u89E3\u6790\u4E0E\u4E0B\u8F7D
 
 \u7528\u6CD5:
   harvest probe <\u94FE\u63A5\u6216\u5206\u4EAB\u6587\u672C> [\u9009\u9879]
-  harvest fetch <\u94FE\u63A5\u6216\u5206\u4EAB\u6587\u672C> --out <\u76EE\u5F55> [\u9009\u9879]
+  harvest fetch <\u94FE\u63A5...> --out <\u76EE\u5F55> [\u9009\u9879]     \u53EF\u4F20\u591A\u4E2A\u94FE\u63A5\u6279\u91CF\u4E0B\u8F7D
+  harvest fetch --batch <\u6587\u4EF6> --out <\u76EE\u5F55>       \u4ECE\u6587\u4EF6\u9010\u884C\u8BFB\u94FE\u63A5\u6279\u91CF\u4E0B\u8F7D
   harvest doctor [--live] [--json]
   harvest login <platform>                \u963B\u585E\u5F0F\u626B\u7801\u5411\u5BFC\uFF08\u4EBA\u5728\u7EC8\u7AEF\u76F4\u63A5\u8DD1\uFF0C\u6700\u7701\u4E8B\uFF09
   harvest login start <platform> --json   \u4E24\u9636\u6BB5\u626B\u7801\uFF08agent \u7528\uFF09\uFF1A\u53D6\u4E8C\u7EF4\u7801\uFF0C\u8F93\u51FA pngPath + terminalQr
@@ -100482,6 +100999,11 @@ fetch \u9009\u9879:
   --comment-image-index <j>  \u53EA\u53D6\u8BE5\u8BC4\u8BBA\u7684\u7B2C j \u5F20\u56FE
   --live-photo           \u5B9E\u51B5\u56FE\u540C\u65F6\u4E0B\u52A8\u6001\u89C6\u9891
   --no-gif               X \u7684 GIF \u4E0D\u8F6C\u771F gif\uFF0C\u4FDD\u7559\u539F\u59CB mp4\uFF08\u9ED8\u8BA4\u4F1A\u8F6C\uFF09
+  --no-fx                X \u89E3\u6790\u7981\u7528 fxtwitter \u7B2C\u4E09\u65B9\u515C\u5E95\uFF08\u53EA\u8D70\u5B98\u65B9 syndication\uFF09
+  --concurrency <N>      \u56FE\u7247\u5E76\u53D1\u4E0B\u8F7D\u6570 1-16\uFF08\u9ED8\u8BA4 4\uFF09
+  --progress             \u4E0B\u8F7D\u65F6\u5728 stderr \u6253\u5370\u8FDB\u5EA6
+  --no-info              \u4E0D\u5199 info.json \u5143\u6570\u636E\u6E05\u5355
+  --batch <\u6587\u4EF6>         \u4ECE\u6587\u4EF6\u9010\u884C\u8BFB\u53D6\u94FE\u63A5\u6279\u91CF fetch\uFF08# \u5F00\u5934\u4E3A\u6CE8\u91CA\uFF09
   --dry-run              \u53EA\u63A2\u6D4B\u5927\u5C0F\uFF0C\u4E0D\u843D\u76D8
 
 login / cookie \u9009\u9879:
@@ -100495,7 +101017,9 @@ login / cookie \u9009\u9879:
 \u73AF\u5883\u53D8\u91CF:
   HARVEST_DOUYIN_COOKIE / HARVEST_BILIBILI_COOKIE / HARVEST_XIAOHONGSHU_COOKIE
   HARVEST_CONFIG         \u6307\u5B9A cookies.json \u8DEF\u5F84\uFF08\u9ED8\u8BA4 ~/.config/harvest/cookies.json\uFF09
-  HARVEST_PROXY          \u4EE3\u7406\uFF0C\u5982 http://127.0.0.1:7890
+  HARVEST_PROXY          \u4EE3\u7406\uFF0C\u5982 http://127.0.0.1:7890 / socks5://127.0.0.1:1080\uFF08\u89E3\u6790\u4E0E\u4E0B\u8F7D\u5168\u94FE\u8DEF\u751F\u6548\uFF09
+  HARVEST_NO_FX          \u8BBE\u4E3A\u4EFB\u610F\u503C\u65F6 X \u89E3\u6790\u7981\u7528 fxtwitter \u515C\u5E95
+  HARVEST_TIMEOUT        \u89E3\u6790\u8BF7\u6C42\u8D85\u65F6\u6BEB\u79D2\uFF08\u9ED8\u8BA4 30000\uFF09
 
 \u9000\u51FA\u7801: 0 \u6210\u529F / 1 \u901A\u7528\u9519\u8BEF / 2 cookie \u5931\u6548\u6216\u7F3A\u5931 / 3 \u89E6\u53D1\u98CE\u63A7 / 4 \u4E0D\u652F\u6301\u6216\u4F5C\u54C1\u4E0D\u5B58\u5728 / 5 \u4E0B\u8F7D\u5931\u8D25
 `;
@@ -100505,6 +101029,10 @@ var BOOL_FLAGS = /* @__PURE__ */ new Set([
   "videoOnly",
   "commentImages",
   "livePhoto",
+  "noGif",
+  "noFx",
+  "noInfo",
+  "progress",
   "dryRun",
   "live",
   "help",
@@ -100515,28 +101043,72 @@ var BOOL_FLAGS = /* @__PURE__ */ new Set([
   "stdin",
   "resend"
 ]);
-var NUM_FLAGS = /* @__PURE__ */ new Set(["comments", "replies", "page", "commentIndex", "commentImageIndex"]);
+var NUM_FLAGS = /* @__PURE__ */ new Set(["comments", "replies", "page", "commentIndex", "commentImageIndex", "concurrency"]);
+var VALUE_FLAGS = /* @__PURE__ */ new Set([
+  "comments",
+  "replies",
+  "page",
+  "commentIndex",
+  "commentImageIndex",
+  "concurrency",
+  "quality",
+  "kkkConfig",
+  "out",
+  "imageIndex",
+  "code",
+  "fromFile",
+  "batch"
+]);
+var QUALITIES = /* @__PURE__ */ new Set(["360p", "480p", "720p", "1080p", "1080p+", "1080p60", "4k"]);
+var NUM_RANGES = {
+  comments: [0, 1e4],
+  replies: [0, 1e3],
+  page: [1, 1e4],
+  commentIndex: [0, 1e5],
+  commentImageIndex: [0, 1e4],
+  concurrency: [1, 16]
+};
 function parseArgs(argv) {
   const flags = {};
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith("--")) {
-      const key = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-      if (BOOL_FLAGS.has(key)) {
-        flags[key] = true;
-      } else {
-        const val = argv[++i];
-        if (val === void 0) throw new HarvestError(EXIT.ERROR, `\u9009\u9879 --${a.slice(2)} \u9700\u8981\u4E00\u4E2A\u503C`);
-        if (NUM_FLAGS.has(key)) {
-          const n = Number(val);
-          if (!Number.isFinite(n)) throw new HarvestError(EXIT.ERROR, `\u9009\u9879 --${a.slice(2)} \u9700\u8981\u6570\u5B57`);
-          flags[key] = n;
-        } else {
-          flags[key] = val;
-        }
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const rawKey = eq === -1 ? a.slice(2) : a.slice(2, eq);
+    const inlineVal = eq === -1 ? void 0 : a.slice(eq + 1);
+    const key = rawKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    if (BOOL_FLAGS.has(key)) {
+      if (inlineVal === void 0 || inlineVal === "true") flags[key] = true;
+      else if (inlineVal === "false") flags[key] = false;
+      else throw new HarvestError(EXIT.ERROR, `\u9009\u9879 --${rawKey} \u662F\u5F00\u5173\uFF0C\u4E0D\u9700\u8981\u503C\uFF08\u6216\u5199 --${rawKey}=true/false\uFF09`);
+      continue;
+    }
+    if (!VALUE_FLAGS.has(key)) {
+      throw new HarvestError(EXIT.ERROR, `\u672A\u77E5\u9009\u9879 --${rawKey}\uFF08\u8FD0\u884C harvest --help \u67E5\u770B\u53EF\u7528\u9009\u9879\uFF09`);
+    }
+    const val = inlineVal ?? argv[++i];
+    if (val === void 0 || val.startsWith("--")) {
+      throw new HarvestError(EXIT.ERROR, `\u9009\u9879 --${rawKey} \u9700\u8981\u4E00\u4E2A\u503C`);
+    }
+    if (NUM_FLAGS.has(key)) {
+      const n = Number(val);
+      const [min, max] = NUM_RANGES[key];
+      if (!Number.isInteger(n) || n < min || n > max) {
+        throw new HarvestError(EXIT.ERROR, `\u9009\u9879 --${rawKey} \u9700\u8981 ${min}-${max} \u7684\u6574\u6570\uFF0C\u6536\u5230: ${val}`);
       }
-    } else positional.push(a);
+      flags[key] = n;
+    } else if (key === "quality") {
+      if (!QUALITIES.has(val)) {
+        throw new HarvestError(EXIT.ERROR, `--quality \u4E0D\u652F\u6301: ${val}\uFF08\u53EF\u9009: ${[...QUALITIES].join(" | ")}\uFF09`);
+      }
+      flags[key] = val;
+    } else {
+      flags[key] = val;
+    }
   }
   return { flags, positional };
 }
@@ -100547,18 +101119,18 @@ async function cmdDoctor(flags) {
   const kkk = flags.kkkConfig ? null : detectKkkConfig();
   const report = {
     ok: true,
-    version: VERSION4,
+    version: VERSION,
     node: process.versions.node,
     nodeOk: nodeMajor >= 18,
     config: info,
-    proxy: requestConfig().proxy ?? null,
+    proxy: publicProxy(proxyFromEnv()),
     kkk,
     cookies: {},
     nextActions: {}
   };
   for (const p of PLATFORMS) {
     const cookie = cookies[p];
-    report.cookies[p] = cookie ? { present: true, length: cookie.length, preview: `${cookie.slice(0, 12)}...` } : { present: false, next: nextActionFor(p) };
+    report.cookies[p] = cookie ? { present: true, length: cookie.length } : { present: false, next: nextActionFor(p) };
     if (!cookie) report.nextActions[p] = nextActionFor(p);
   }
   if (!report.nodeOk) {
@@ -100569,10 +101141,11 @@ async function cmdDoctor(flags) {
     report.warning = "\u4E00\u4E2A\u5E73\u53F0\u7684 cookie \u90FD\u6CA1\u6709\u914D\u7F6E";
   }
   if (flags.live) {
+    const { checkCookieLive: checkCookieLive2 } = await Promise.resolve().then(() => (init_client(), client_exports));
     for (const p of PLATFORMS) {
       if (!cookies[p]) continue;
       try {
-        const live = await checkCookieLive(p, cookies[p]);
+        const live = await checkCookieLive2(p, cookies[p]);
         if (live.ok) {
           report.cookies[p].live = "ok";
         } else {
@@ -100610,7 +101183,7 @@ async function cmdDoctor(flags) {
   if (!report.ok) process.exitCode = EXIT.AUTH;
 }
 function printLoginResult(result) {
-  const label = PLATFORM_LABEL[result.platform] ?? result.platform;
+  const label = PLATFORM_LABEL2[result.platform] ?? result.platform;
   if (result.phase === "pending" || result.phase === "scanned") {
     if (result.terminalQr) log(result.terminalQr);
     log(`[${label}] ${result.phase === "scanned" ? "\u5DF2\u626B\u7801\uFF0C\u8BF7\u5728\u624B\u673A\u4E0A\u786E\u8BA4\u6388\u6743" : "\u7B49\u5F85\u626B\u7801"}\uFF08\u7EA6 ${result.qr?.expiresInSec ?? "?"} \u79D2\u5185\u6709\u6548\uFF09`);
@@ -100639,7 +101212,7 @@ function printLoginResult(result) {
   if (result.next?.note) log(`\u4E0B\u4E00\u6B65: ${result.next.command ? `${result.next.command} \u2014 ` : ""}${result.next.note}`);
 }
 function printCookieSetResult(result) {
-  const label = PLATFORM_LABEL[result.platform] ?? result.platform;
+  const label = PLATFORM_LABEL2[result.platform] ?? result.platform;
   if (result.ok) log(`[${label}] cookie \u5DF2\u4FDD\u5B58\u5230 ${result.configPath}${result.live ? "\uFF08\u767B\u5F55\u6001\u6821\u9A8C\u901A\u8FC7\uFF09" : "\uFF08\u672A\u505A live \u6821\u9A8C\uFF09"}`);
   else log(`[${label}] cookie \u672A\u4FDD\u5B58\uFF1A\u767B\u5F55\u6001\u6821\u9A8C\u672A\u901A\u8FC7${result.live?.message ? `\uFF08${result.live.message}\uFF09` : ""}`);
   for (const w of result.warnings ?? []) log(`  \u8B66\u544A: ${w}`);
@@ -100656,7 +101229,7 @@ async function cmdCookie(flags, positional) {
   if (sub !== "set") throw new HarvestError(EXIT.ERROR, `\u672A\u77E5 cookie \u5B50\u547D\u4EE4: ${sub ?? "(\u7F3A\u5931)"}\uFF08\u7528\u6CD5: harvest cookie set <platform> --stdin | --from-file <\u8DEF\u5F84>\uFF09`);
   let raw = "";
   if (flags.fromFile) {
-    raw = fs6.readFileSync(flags.fromFile, "utf8");
+    raw = fs7.readFileSync(flags.fromFile, "utf8");
   } else if (flags.stdin || !process.stdin.isTTY) {
     raw = await readStdinAll();
   } else {
@@ -100664,7 +101237,8 @@ async function cmdCookie(flags, positional) {
     raw = await rl.question("\u7C98\u8D34\u6574\u6761 Cookie\uFF08\u8F93\u5165\u4E0D\u53EF\u9690\u85CF\uFF0C\u5EFA\u8BAE\u6539\u7528 --stdin \u7BA1\u9053\u4F20\u5165\uFF09> ");
     rl.close();
   }
-  const result = await cookieSet(platform, raw, flags);
+  const { cookieSet: cookieSet2 } = await Promise.resolve().then(() => (init_login(), login_exports));
+  const result = await cookieSet2(platform, raw, flags);
   if (flags.json) printJson(result);
   else printCookieSetResult(result);
   if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH;
@@ -100682,13 +101256,14 @@ async function cmdLogin(flags, positional) {
   } else {
     throw new HarvestError(EXIT.ERROR, `\u672A\u77E5 login \u7528\u6CD5: ${rawArgs.join(" ") || "(\u7F3A\u5931)"}\uFF08\u53EF\u9009: harvest login <platform> | start <platform> | poll <platform> | answer <platform> --code <\u9A8C\u8BC1\u7801>\uFF0Cplatform: ${PLATFORMS.join(" / ")}\uFF09`);
   }
+  const { answerLogin: answerLogin2, pollLogin: pollLogin2, startLogin: startLogin2, watchLogin: watchLogin2 } = await Promise.resolve().then(() => (init_login(), login_exports));
   if (sub === "interactive") {
-    const result2 = await watchLogin(platform, flags);
+    const result2 = await watchLogin2(platform, flags);
     if (flags.json) printJson(result2);
     if (result2?.ok === false) process.exitCode = result2.exitCode ?? EXIT.AUTH;
     return;
   }
-  const result = sub === "start" ? await startLogin(platform, flags) : sub === "poll" ? await pollLogin(platform, flags) : await answerLogin(platform, { code: flags.code, resend: flags.resend === true }, flags);
+  const result = sub === "start" ? await startLogin2(platform, flags) : sub === "poll" ? await pollLogin2(platform, flags) : await answerLogin2(platform, { code: flags.code, resend: flags.resend === true }, flags);
   if (flags.json) printJson(result);
   else printLoginResult(result);
   if (!result.ok) process.exitCode = result.exitCode ?? EXIT.AUTH;
@@ -100696,7 +101271,7 @@ async function cmdLogin(flags, positional) {
 async function main() {
   const { flags, positional } = parseArgs(process.argv.slice(2));
   if (flags.version) {
-    log(VERSION4);
+    log(VERSION);
     return;
   }
   if (flags.help || positional.length === 0) {
@@ -100708,26 +101283,62 @@ async function main() {
   if (cmd === "login") return cmdLogin(flags, positional);
   if (cmd === "cookie") return cmdCookie(flags, positional);
   if (cmd === "probe" || cmd === "fetch") {
-    const input2 = positional.slice(1).join(" ");
-    if (!input2) throw new HarvestError(EXIT.ERROR, `${cmd} \u9700\u8981\u4E00\u4E2A\u94FE\u63A5`);
+    const { fetch: runFetch, fetchMany: runFetchMany, probe: runProbe } = await Promise.resolve().then(() => (init_core3(), core_exports3));
     const cookies = loadCookies({ kkkConfig: flags.kkkConfig });
     const opts = {
       comments: flags.comments ?? 0,
       replies: flags.replies ?? 0,
       page: flags.page,
-      quality: flags.quality
+      quality: flags.quality,
+      noFx: flags.noFx ?? false
     };
     if (cmd === "probe") {
-      const { data: data2 } = await probe5(input2, opts, cookies);
+      const input2 = positional.slice(1).join(" ");
+      if (!input2) throw new HarvestError(EXIT.ERROR, "probe \u9700\u8981\u4E00\u4E2A\u94FE\u63A5");
+      const { data: data2 } = await runProbe(input2, opts, cookies);
       if (flags.json) printJson({ ok: true, ...data2 });
       else log(humanProbe(data2));
       return;
     }
     const outDir = flags.out;
     if (!outDir) throw new HarvestError(EXIT.ERROR, "fetch \u9700\u8981 --out <\u76EE\u5F55>");
-    const result = await fetch2(input2, { ...opts, ...flags, out: outDir, livePhoto: flags.livePhoto ?? false, gif: !flags.noGif }, cookies);
-    if (flags.json) printJson({ ok: true, dir: result.dir, probe: result.probe, files: result.files });
-    else log(humanFetch(result));
+    let inputs;
+    if (flags.batch) {
+      inputs = fs7.readFileSync(flags.batch, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+      if (!inputs.length) throw new HarvestError(EXIT.ERROR, `--batch \u6587\u4EF6\u91CC\u6CA1\u6709\u94FE\u63A5: ${flags.batch}`);
+    } else {
+      const args = positional.slice(1);
+      if (!args.length) throw new HarvestError(EXIT.ERROR, "fetch \u9700\u8981\u4E00\u4E2A\u94FE\u63A5\uFF08\u6216 --batch <\u6587\u4EF6>\uFF09");
+      const looksLikeLink = (t) => /^https?:\/\//i.test(t) || /^BV[0-9A-Za-z]{10}$/.test(t);
+      inputs = args.length > 1 && args.every(looksLikeLink) ? args : [args.join(" ")];
+    }
+    const fetchOpts = {
+      ...opts,
+      ...flags,
+      out: outDir,
+      livePhoto: flags.livePhoto ?? false,
+      gif: !flags.noGif
+    };
+    if (inputs.length === 1) {
+      const result = await runFetch(inputs[0], fetchOpts, cookies);
+      if (flags.json) printJson({ ok: result.failures.length === 0, dir: result.dir, probe: result.probe, files: result.files, failures: result.failures, infoPath: result.infoPath ?? null });
+      else log(humanFetch(result));
+      if (result.failures.length) process.exitCode = EXIT.DOWNLOAD;
+      return;
+    }
+    const { results, failures } = await runFetchMany(inputs, fetchOpts, cookies);
+    if (flags.json) {
+      printJson({
+        ok: failures.length === 0 && results.every((r) => r.failures.length === 0),
+        results: results.map((r) => ({ dir: r.dir, probe: r.probe, files: r.files, failures: r.failures, infoPath: r.infoPath ?? null })),
+        failures
+      });
+    } else {
+      for (const r of results) log(humanFetch(r));
+      for (const f of failures) log(`\u5931\u8D25: ${f.input} \u2014 ${f.error}`);
+      log(`\u6279\u91CF\u5B8C\u6210: \u6210\u529F ${results.length}/${inputs.length}`);
+    }
+    if (failures.length || results.some((r) => r.failures.length)) process.exitCode = EXIT.DOWNLOAD;
     return;
   }
   throw new HarvestError(EXIT.ERROR, `\u672A\u77E5\u547D\u4EE4: ${cmd}

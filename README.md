@@ -71,7 +71,17 @@ node dist/harvest.mjs fetch "BV16EmUz3EH1" --out ./out --quality 1080p
 
 # 先看会下多少，不落盘
 node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json
+
+# 批量：多个链接，或从文件逐行读（# 开头为注释）
+node dist/harvest.mjs fetch "<链接1>" "<链接2>" --out ./out
+node dist/harvest.mjs fetch --batch links.txt --out ./out
 ```
+
+下载目录里会写一份 `info.json`（标题/作者/数据/文件清单/失败项，`--no-info` 可关）。
+单个文件失败不会整批中断：成功的照常落盘，失败的进 JSON 的 `failures` 并以退出码 5 结束。
+下载支持断点续传（`.part` + Range）、传输卡住超时重试、图片并发（`--concurrency`，默认 4）和进度（`--progress`）。
+代理 `HARVEST_PROXY` 对解析和下载全链路生效，支持 `http://user:pass@host:port` 与 `socks5://host:port`。
+X 解析默认 syndication 失败后回退第三方 fxtwitter，不想把链接发给第三方可加 `--no-fx`。
 
 完整参数和 JSON 结构见 [`SKILL.md`](./SKILL.md)、[`references/output-schema.md`](./references/output-schema.md)。
 
@@ -79,7 +89,7 @@ node dist/harvest.mjs fetch "<链接>" --out ./out --dry-run --json
 
 ```bash
 npm install
-npm test          # 53 个离线单测（fixtures 回放 + CLI 退出码 + cookie 向导 + 登录状态机 mock）
+npm test          # 66 个离线单测（fixtures 回放 + CLI 退出码 + cookie 向导 + 登录状态机 mock）
 npm run build     # esbuild → dist/harvest.mjs
 npm run check     # 扫描 cookie 样式串 / 本机绝对路径
 ```
